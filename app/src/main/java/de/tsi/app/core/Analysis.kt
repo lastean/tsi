@@ -29,6 +29,9 @@ class Analysis(
     val fundamentals: Fundamentals?,
     val benchSymbol: String,
     val changePct: Double,
+    val profile: Profile? = null,
+    val valuation: Valuation? = null,
+    val calendar: EventCalendar? = null,
 ) {
     val symbol: String get() = data.symbol
     val name: String get() = data.name
@@ -43,6 +46,37 @@ class Analysis(
     val score: Double get() = result.score
     val rec: Rec? get() = result.rec
 
+    // ---------- Eckdaten
+    private val lastT: Long get() = times.last()
+    val high52: Double get() = closes.copyOfRange(maxOf(0, closes.size - 252), closes.size).max()
+    val low52: Double get() = closes.copyOfRange(maxOf(0, closes.size - 252), closes.size).min()
+    val perf1y: Double get() = if (closes.size > 252) price / closes[closes.size - 253] - 1 else Double.NaN
+    val perfYtd: Double
+        get() {
+            val year = java.time.Instant.ofEpochSecond(lastT).atZone(java.time.ZoneOffset.UTC).year
+            val start = java.time.LocalDate.of(year, 1, 1).toEpochDay() * Series.DAY
+            val i = asOfIndex(times, start - 1)
+            return if (i < 0) Double.NaN else price / closes[i] - 1
+        }
+    val dividendTtm: Double
+        get() {
+            val d = data.dividends
+            var sum = 0.0
+            for (k in 0 until d.size) if (d.times[k] > lastT - 365 * Series.DAY) sum += d.values[k]
+            return sum
+        }
+    val dividendYield: Double get() = if (price > 0) dividendTtm / price else Double.NaN
+    val lastDividend: Pair<Long, Double>?
+        get() = data.dividends.takeIf { it.size > 0 }?.let { it.times.last() to it.values.last() }
+    val marketCap: Double get() = fundamentals?.shares?.takeIf { !it.isNaN() }?.let { it * price } ?: Double.NaN
+    /** Kurs-Buchwert-Verhältnis (nur bei gleicher Währung von Kurs und Bilanz). */
+    val priceToBook: Double
+        get() {
+            val f = fundamentals ?: return Double.NaN
+            if (f.currency.isNotBlank() && currency.isNotBlank() && f.currency != currency) return Double.NaN
+            return if (f.equity > 0 && !marketCap.isNaN()) marketCap / f.equity else Double.NaN
+        }
+
     val lastCross: Cross? by lazy {
         val n = tsi.size
         for (back in 0 until minOf(10, n - 1 - warmup)) {
@@ -56,7 +90,10 @@ class Analysis(
     }
 
     companion object {
-        fun build(d: StockData, ctx: MarketContext, f: Fundamentals?, s: Settings): Analysis? {
+        fun build(
+            d: StockData, ctx: MarketContext, f: Fundamentals?, s: Settings,
+            profile: Profile? = null, calendar: EventCalendar? = null,
+        ): Analysis? {
             val c = d.series.values
             val t = d.series.times
             val warm = Ind.tsiWarmup(s.tsiLong, s.tsiShort)
@@ -66,9 +103,11 @@ class Analysis(
             val benchSym = Benchmarks.forSymbol(d.symbol, s.benchmark)
             val bench = ctx.bench(benchSym)
             val i = c.size - 1
-            val raw = Factors.raw(c, t, tsi, warm, i, bench?.series, f)
+            val valuation = Value.compute(f, c[i], profile, s)
+            val raw = Factors.raw(c, t, tsi, warm, i, bench?.series, f, valuation?.raw ?: Double.NaN)
             val res = Factors.score(raw, s, ctx.stressAt(t[i], bench, s))
-            return Analysis(d, tsi, sig, Ind.sma(c, 200), warm, res, f, benchSym, (c[i] / c[i - 1] - 1) * 100)
+            return Analysis(d, tsi, sig, Ind.sma(c, 200), warm, res, f, benchSym, (c[i] / c[i - 1] - 1) * 100,
+                profile, valuation, calendar)
         }
     }
 }

@@ -27,6 +27,7 @@ class Series(val times: LongArray, val values: DoubleArray) {
     companion object {
         const val DAY = 86_400L
         const val MAX_AGE = 10 * DAY
+        val EMPTY = Series(LongArray(0), DoubleArray(0))
     }
 }
 
@@ -48,4 +49,6 @@ data class StockData(
     val currency: String,
     val exchange: String,
     val series: Series,
+    /** Dividendenzahlungen (Zeitpunkt, Betrag je Aktie) */
+    val dividends: Series = Series.EMPTY,
 )

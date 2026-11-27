@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.tsi.app.core.Benchmarks
 import de.tsi.app.core.Factor
+import de.tsi.app.core.Sectors
 import de.tsi.app.core.Settings
 import kotlin.math.roundToInt
 
@@ -31,6 +32,19 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                 Factor.entries.forEach { f ->
                     WeightRow(f, s.weight(f)) { w -> upd { it.withWeight(f, w) } }
                 }
+            }
+        }
+        item {
+            SectionCard("Bewertung (KGV)", "Wie der Faktor „Bewertung“ rechnet") {
+                SwitchRow("Gewinn normalisieren", "Ø Gewinn je Aktie der letzten bis zu 4 Geschäftsjahre statt nur 12 Monate; entschärft Zyklik-Fallen",
+                    s.normalizeEps) { v -> upd { it.copy(normalizeEps = v) } }
+                SwitchRow("Mit Branche vergleichen", "KGV gegen Branchen-Richtwert statt pauschal gegen KGV 20",
+                    s.sectorRelative) { v -> upd { it.copy(sectorRelative = v) } }
+                Spacer(Modifier.height(6.dp))
+                Text("Richtwert-KGV je Branche (grobe, gerundete Näherungen an langfristige Durchschnitte):",
+                    style = MaterialTheme.typography.labelSmall, color = C.muted)
+                Text(Sectors.table.values.joinToString(" · ") { "${it.de} ${it.refPe?.let { pe -> Fmt.num(pe, 0) } ?: "–"}" },
+                    style = MaterialTheme.typography.labelSmall, color = C.muted)
             }
         }
         item {
@@ -74,6 +88,10 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                 SwitchRow("Fundamentaldaten (Qualität, Bewertung)", "Yahoo Finance; für US-Aktien optional SEC EDGAR", s.useSec) { v -> upd { it.copy(useSec = v) } }
                 ContactField(s.secContact, s.useSec) { c -> upd { it.copy(secContact = c) } }
                 Spacer(Modifier.height(4.dp))
+                SwitchRow("Nachrichten", "Schlagzeilen von Google News (deutsch) und Yahoo (englisch). Dabei wird der Firmenname an diese Dienste gesendet.",
+                    s.newsOn) { v -> upd { it.copy(newsOn = v) } }
+                SwitchRow("Termine", "Quartalszahlen und Dividendentermine von Yahoo; sonst geschätzte Zeitfenster",
+                    s.calendarOn) { v -> upd { it.copy(calendarOn = v) } }
                 SwitchRow("Makrodaten (VIX, Zinsstruktur)", "CBOE, US-Finanzministerium, FRED, Yahoo", s.useFred) { v -> upd { it.copy(useFred = v) } }
                 Text("Kurse: Yahoo Finance (inoffizielle Schnittstelle, mehrere Abrufwege). VIX und Zinsstruktur haben Ersatzquellen, die automatisch greifen.", style = MaterialTheme.typography.labelSmall, color = C.muted)
             }
@@ -82,7 +100,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth()) { Text("Alle Stellschrauben zurücksetzen") }
         }
         item {
-            Text("TSI Trends 1.1 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
+            Text("TSI Trends 1.2 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
                 style = MaterialTheme.typography.labelSmall, color = C.muted)
         }
     }

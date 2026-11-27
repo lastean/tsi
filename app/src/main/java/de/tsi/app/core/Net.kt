@@ -14,7 +14,7 @@ class Response(val code: Int, val headers: Map<String?, List<String>>, val body:
 object Net {
     const val BROWSER_UA =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
-    const val APP_UA = "TSI-Trends/1.1 (Android; private non-commercial use)"
+    const val APP_UA = "TSI-Trends/1.2 (Android; private non-commercial use)"
 
     fun message(code: Int) = when (code) {
         404 -> "Nicht gefunden (HTTP 404)"

@@ -55,7 +55,7 @@ class CoreTest {
         assertTrue(Factor.LOWVOL.transform(0.50) < 0)
         assertTrue(Factor.MOM.transform(0.3) > 0.7)
         assertTrue(Factor.HIGH.transform(1.0) > 0.9)
-        assertTrue(Factor.VALUE.transform(-0.02) < -0.9)
+        assertTrue(Factor.VALUE.transform(-0.05) < -0.9) // Verlust ggü. Richtwert 5 %
         assertTrue(Factor.MOM.transform(Double.NaN).isNaN())
     }
 
@@ -133,6 +133,63 @@ class CoreTest {
         assertEquals(null, Yahoo.parseFundamentals("""{"timeseries":{"result":[],"error":null}}""", "EUR"))
         val back = Fundamentals.fromJson(f.toJson())
         assertEquals(f.gpa, back.gpa, 1e-12); assertEquals("Yahoo Finance", back.source)
+    }
+
+    @Test fun valuationNormalizedAndSector() {
+        val f = Fundamentals(1.0, 10.0, 6.0, "2026-09-30", epsAnnual = listOf(2.0, 4.0, 6.0))
+        assertEquals(4.0, f.epsNorm, 1e-12)
+        val tech = Profile("Technology", "Software")
+        val v = Value.compute(f, 100.0, tech, Settings())!!
+        assertTrue(v.normalized); assertEquals(0.04, v.earningsYield, 1e-12)
+        assertEquals(0.04 - 1.0 / 25, v.raw, 1e-12)           // Tech-Richtwert KGV 25
+        val plain = Value.compute(f, 100.0, tech, Settings(normalizeEps = false, sectorRelative = false))!!
+        assertEquals(0.06 - 0.05, plain.raw, 1e-12)            // TTM-EPS gegen KGV 20
+        assertTrue(Value.compute(f, 100.0, Profile("Real Estate", ""), Settings())!!.raw.isNaN())
+        assertEquals(0.06 - 0.05, Value.compute(Fundamentals(1.0, 10.0, 6.0, "x"), 100.0, null, Settings())!!.raw, 1e-12)
+        val back = Fundamentals.fromJson(f.toJson())
+        assertEquals(listOf(2.0, 4.0, 6.0), back.epsAnnual)
+    }
+
+    @Test fun scheduleEstimate() {
+        val w = Schedule.estimate("2026-09-30", LocalDate.of(2026, 11, 27))!!
+        assertEquals(LocalDate.of(2026, 12, 31), w.periodEnd)
+        assertEquals(LocalDate.of(2027, 1, 21), w.from)
+        val stale = Schedule.estimate("2026-06-30", LocalDate.of(2026, 11, 2))!!
+        assertEquals(LocalDate.of(2026, 9, 30), stale.periodEnd) // Zahlen zum 30.09. noch ausstehend
+        assertEquals(null, Schedule.estimate("", LocalDate.of(2026, 1, 1)))
+    }
+
+    @Test fun newsParsing() {
+        val rss = """<rss><channel><item><title>SAP-Aktie steigt &amp; steigt - finanzen.net</title>
+            <link>https://news.google.com/rss/articles/abc?oc=5</link><pubDate>Thu, 26 Nov 2026 08:00:00 GMT</pubDate>
+            <source url="https://www.finanzen.net">finanzen.net</source></item>
+            <item><title><![CDATA[Zweite Meldung]]></title><link>https://x.y/z</link></item></channel></rss>"""
+        val g = GoogleNews.parseRss(rss)
+        assertEquals(2, g.size)
+        assertEquals("SAP-Aktie steigt & steigt", g[0].title); assertEquals("finanzen.net", g[0].publisher)
+        assertTrue(g[0].time > 0); assertEquals("Zweite Meldung", g[1].title)
+        val y = Yahoo.parseNews("""{"news":[{"title":"Apple beats","publisher":"Reuters","link":"https://finance.yahoo.com/n","providerPublishTime":1790000000},{"title":""}]}""")
+        assertEquals(1, y.size); assertEquals("Reuters", y[0].publisher)
+        assertEquals("Siemens", News.queryName("Siemens Aktiengesellschaft"))
+        assertEquals("Alphabet", News.queryName("Alphabet Inc."))
+        assertEquals("Mercedes-Benz", News.queryName("Mercedes-Benz Group AG"))
+        assertEquals("Amazon.com", News.queryName("Amazon.com, Inc."))
+        assertEquals("Microsoft", News.queryName("Microsoft Corporation"))
+    }
+
+    @Test fun calendarAndDividends() {
+        val cal = Yahoo.parseCalendar("""{"quoteSummary":{"result":[{"calendarEvents":{"earnings":{"earningsDate":[{"raw":1800000000,"fmt":"x"}],"isEarningsDateEstimate":true},
+            "exDividendDate":{"raw":1790000000},"dividendDate":{"raw":1791000000}}}],"error":null}}""")!!
+        assertEquals(listOf(1800000000L), cal.earnings); assertTrue(cal.earningsEstimate)
+        assertEquals(1790000000L, cal.exDividend)
+        assertEquals(cal.earnings, EventCalendar.fromJson(cal.toJson()).earnings)
+        val json = """{"chart":{"result":[{"meta":{"currency":"USD","symbol":"X"},"timestamp":[1000,2000,3000],
+            "events":{"dividends":{"2000":{"amount":0.5,"date":2000},"1000":{"amount":0.4,"date":1000}}},
+            "indicators":{"quote":[{"close":[10.0,11.0,12.0]}]}}],"error":null}}"""
+        val d = Yahoo.parseChart(json, "X")
+        assertEquals(2, d.dividends.size); assertEquals(0.5, d.dividends.last(), 1e-12)
+        val sp = Yahoo.parseSearch("""{"quotes":[{"symbol":"AAPL","quoteType":"EQUITY","longname":"Apple Inc.","sector":"Technology","industry":"Consumer Electronics"}]}""")
+        assertEquals("Technology", sp[0].sector)
     }
 
     @Test fun treasuryCsv() {

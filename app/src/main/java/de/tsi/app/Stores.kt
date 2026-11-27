@@ -1,7 +1,9 @@
 package de.tsi.app
 
 import android.content.Context
+import de.tsi.app.core.EventCalendar
 import de.tsi.app.core.Fundamentals
+import de.tsi.app.core.Profile
 import de.tsi.app.core.Sec
 import de.tsi.app.core.Settings
 import org.json.JSONObject
@@ -13,7 +15,7 @@ class SettingsStore(context: Context) {
     fun save(s: Settings) = prefs.edit().putString("settings", s.toJson()).apply()
 }
 
-/** Zwischenspeicher für SEC-Daten (ändern sich nur quartalsweise; schont das Abfragelimit). */
+/** Zwischenspeicher für selten wechselnde Daten (schont Abfragelimits und Akku). */
 class Cache(context: Context) {
     private val prefs = context.getSharedPreferences("tsi_cache", Context.MODE_PRIVATE)
     private val dir = context.cacheDir
@@ -28,29 +30,40 @@ class Cache(context: Context) {
     }
 
     /**
-     * Fundamentaldaten mit 3 Tagen Zwischenspeicher. [loader] liefert null, wenn es keine Daten gibt
-     * (wird ebenfalls gespeichert), und wirft bei Netzfehlern (wird nicht gespeichert).
+     * Allgemeiner Zwischenspeicher. [loader] liefert null, wenn es keine Daten gibt (wird ebenfalls
+     * gespeichert), und wirft bei Netzfehlern (wird nicht gespeichert).
      */
-    fun fundamentals(symbol: String, loader: () -> Fundamentals?): Fundamentals? {
-        val key = "f2_$symbol"
+    private fun <T> cached(key: String, ttlMs: Long, enc: (T) -> JSONObject, dec: (JSONObject) -> T, loader: () -> T?): T? {
         prefs.getString(key, null)?.let { raw ->
-            val o = JSONObject(raw)
-            if (System.currentTimeMillis() - o.optLong("ts") < 3 * DAY_MS) {
-                return o.optJSONObject("d")?.let { Fundamentals.fromJson(it) }
+            val o = runCatching { JSONObject(raw) }.getOrNull()
+            if (o != null && System.currentTimeMillis() - o.optLong("ts") < ttlMs) {
+                return o.optJSONObject("d")?.let { runCatching { dec(it) }.getOrNull() }
             }
         }
-        val f = loader()
+        val v = loader()
         val o = JSONObject().put("ts", System.currentTimeMillis())
-        if (f != null) o.put("d", f.toJson())
+        if (v != null) o.put("d", enc(v))
         prefs.edit().putString(key, o.toString()).apply()
-        return f
+        return v
     }
+
+    fun fundamentals(symbol: String, loader: () -> Fundamentals?) =
+        cached("f3_$symbol", 3 * DAY_MS, { it.toJson() }, { Fundamentals.fromJson(it) }, loader)
+
+    fun profile(symbol: String, loader: () -> Profile?) =
+        cached("p_$symbol", 14 * DAY_MS, { it.toJson() }, { Profile.fromJson(it) }, loader)
+
+    fun calendar(symbol: String, loader: () -> EventCalendar?) =
+        cached("c_$symbol", 12 * HOUR_MS, { it.toJson() }, { EventCalendar.fromJson(it) }, loader)
 
     fun clearFundamentals() {
         val e = prefs.edit()
-        prefs.all.keys.filter { it.startsWith("f_") || it.startsWith("f2_") }.forEach { e.remove(it) }
+        prefs.all.keys.filter { it.startsWith("f_") || it.startsWith("f2_") || it.startsWith("f3_") }.forEach { e.remove(it) }
         e.apply()
     }
 
-    companion object { private const val DAY_MS = 86_400_000L }
+    companion object {
+        private const val HOUR_MS = 3_600_000L
+        private const val DAY_MS = 24 * HOUR_MS
+    }
 }

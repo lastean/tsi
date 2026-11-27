@@ -58,16 +58,16 @@ enum class Factor(
         false, true, 0.30, 0.15, 1.0, 1.0,
     ),
     VALUE(
-        "value", "Bewertung (Gewinnrendite)", "Gewinn je Aktie (12 Monate) ÷ Kurs = 1/KGV",
-        "Günstig bewertete Aktien schnitten langfristig besser ab (Fama & French 1992). Seit etwa 2007 ist der Effekt aber schwach.",
-        false, true, 0.05, 0.03, 1.0, 0.5,
+        "value", "Bewertung (Gewinnrendite)", "Gewinnrendite (1/KGV) minus Branchen-Richtwert",
+        "Günstig bewertete Aktien schnitten langfristig besser ab (Basu 1977; Fama & French 1992), seit etwa 2007 aber schwach. Optional mit Ø-Gewinn mehrerer Jahre (gegen Zyklik-Fallen) und im Vergleich zur Branche.",
+        false, true, 0.0, 0.03, 1.0, 0.5,
     );
 
     fun transform(raw: Double): Double =
         if (raw.isNaN() || raw.isInfinite()) Double.NaN else tanh(direction * (raw - center) / scale)
 }
 
-/** Fundamentaldaten (TTM bzw. letzter Stichtag) aus SEC-EDGAR. */
+/** Fundamentaldaten (TTM bzw. letzter Stichtag). Fehlende Werte = NaN. */
 class Fundamentals(
     val grossProfit: Double,
     val assets: Double,
@@ -75,22 +75,46 @@ class Fundamentals(
     val asOf: String,
     val source: String = "",
     val currency: String = "",
+    val revenue: Double = Double.NaN,
+    val netIncome: Double = Double.NaN,
+    val equity: Double = Double.NaN,
+    val shares: Double = Double.NaN,
+    /** Verwässerter Gewinn je Aktie der letzten Geschäftsjahre, chronologisch */
+    val epsAnnual: List<Double> = emptyList(),
+    /** Stichtag des zuletzt berichteten Quartals (yyyy-MM-dd) */
+    val lastPeriod: String = "",
 ) {
     val gpa: Double
         get() = if (grossProfit.isNaN() || assets.isNaN() || assets <= 0) Double.NaN else grossProfit / assets
 
-    fun toJson(): org.json.JSONObject = org.json.JSONObject()
-        .put("gp", if (grossProfit.isNaN()) null else grossProfit)
-        .put("a", if (assets.isNaN()) null else assets)
-        .put("eps", if (eps.isNaN()) null else eps)
-        .put("asOf", asOf).put("src", source).put("cur", currency)
+    /** Ø Gewinn je Aktie der letzten bis zu 4 Geschäftsjahre (mind. 2), sonst NaN. */
+    val epsNorm: Double
+        get() = epsAnnual.takeLast(4).takeIf { it.size >= 2 }?.average() ?: Double.NaN
+
+    val epsYears: Int get() = minOf(4, epsAnnual.size)
+
+    fun toJson(): org.json.JSONObject {
+        fun n(v: Double): Any? = if (v.isNaN()) null else v
+        return org.json.JSONObject()
+            .put("gp", n(grossProfit)).put("a", n(assets)).put("eps", n(eps))
+            .put("asOf", asOf).put("src", source).put("cur", currency)
+            .put("rev", n(revenue)).put("ni", n(netIncome)).put("eq", n(equity)).put("sh", n(shares))
+            .put("epsA", org.json.JSONArray(epsAnnual)).put("lp", lastPeriod)
+    }
 
     companion object {
-        fun fromJson(o: org.json.JSONObject) = Fundamentals(
-            o.optDouble("gp", Double.NaN), o.optDouble("a", Double.NaN),
-            o.optDouble("eps", Double.NaN), o.optString("asOf", ""),
-            o.optString("src", ""), o.optString("cur", ""),
-        )
+        fun fromJson(o: org.json.JSONObject): Fundamentals {
+            val arr = o.optJSONArray("epsA")
+            return Fundamentals(
+                o.optDouble("gp", Double.NaN), o.optDouble("a", Double.NaN),
+                o.optDouble("eps", Double.NaN), o.optString("asOf", ""),
+                o.optString("src", ""), o.optString("cur", ""),
+                o.optDouble("rev", Double.NaN), o.optDouble("ni", Double.NaN),
+                o.optDouble("eq", Double.NaN), o.optDouble("sh", Double.NaN),
+                if (arr == null) emptyList() else (0 until arr.length()).map { arr.optDouble(it) }.filter { !it.isNaN() },
+                o.optString("lp", ""),
+            )
+        }
     }
 }
 
@@ -134,6 +158,8 @@ object Factors {
     fun raw(
         c: DoubleArray, t: LongArray, tsi: DoubleArray, tsiWarmup: Int, i: Int,
         bench: Series?, f: Fundamentals?,
+        /** Rohwert Bewertung, berechnet von [Value.compute] (NaN = nicht verfügbar) */
+        valueRaw: Double = Double.NaN,
     ): DoubleArray {
         val r = DoubleArray(Factor.entries.size) { Double.NaN }
         if (i >= 252) r[Factor.MOM.ordinal] = c[i - 21] / c[i - 252] - 1
@@ -150,10 +176,8 @@ object Factors {
             if (!b0.isNaN() && !b1.isNaN() && b0 > 0) r[Factor.RS.ordinal] = (c[i] / c[i - 126] - 1) - (b1 / b0 - 1)
         }
         if (i >= tsiWarmup && i < tsi.size) r[Factor.TSI.ordinal] = tsi[i]
-        if (f != null) {
-            r[Factor.QUALITY.ordinal] = f.gpa
-            if (!f.eps.isNaN() && c[i] > 0) r[Factor.VALUE.ordinal] = f.eps / c[i]
-        }
+        if (f != null) r[Factor.QUALITY.ordinal] = f.gpa
+        r[Factor.VALUE.ordinal] = valueRaw
         return r
     }
 

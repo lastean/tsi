@@ -82,6 +82,38 @@ object Fmt {
     fun date(epochSec: Long): String = SimpleDateFormat("dd.MM.yy", de).format(Date(epochSec * 1000))
     fun month(epochSec: Long): String = SimpleDateFormat("MM/yy", de).format(Date(epochSec * 1000))
     fun time(ms: Long): String = SimpleDateFormat("HH:mm", de).format(Date(ms))
+    /** Große Beträge: 1,23 Bio. / Mrd. / Mio. */
+    fun big(v: Double, cur: String = ""): String {
+        if (v.isNaN()) return "–"
+        val a = kotlin.math.abs(v)
+        val c = if (cur.isBlank()) "" else " " + cur(cur)
+        return when {
+            a >= 1e12 -> num(v / 1e12, 2) + " Bio." + c
+            a >= 1e9 -> num(v / 1e9, 1) + " Mrd." + c
+            a >= 1e6 -> num(v / 1e6, 0) + " Mio." + c
+            else -> num(v, 0) + c
+        }
+    }
+    fun ratio(v: Double, dec: Int = 1): String = if (v.isNaN() || v.isInfinite()) "–" else num(v, dec)
+    fun pctPlain(v: Double, dec: Int = 1): String = if (v.isNaN()) "–" else num(v * 100, dec) + " %"
+    fun day(epochSec: Long): String = SimpleDateFormat("EE, dd.MM.yyyy", de).format(Date(epochSec * 1000))
+    fun localDate(d: java.time.LocalDate): String = String.format(de, "%02d.%02d.%d", d.dayOfMonth, d.monthValue, d.year)
+    /** „vor 5 Min.“, „vor 3 Std.“, „vor 2 Tagen“ */
+    fun since(epochSec: Long): String {
+        if (epochSec <= 0) return ""
+        val d = System.currentTimeMillis() / 1000 - epochSec
+        return when {
+            d < 3600 -> "vor ${maxOf(1, d / 60)} Min."
+            d < 86_400 -> "vor ${d / 3600} Std."
+            d < 7 * 86_400 -> "vor ${d / 86_400} ${if (d / 86_400 == 1L) "Tag" else "Tagen"}"
+            else -> date(epochSec)
+        }
+    }
+    /** Tage bis zu einem Zeitpunkt (0 = heute). */
+    fun daysUntil(epochSec: Long): Long = Math.floorDiv(epochSec, 86_400L) - Math.floorDiv(System.currentTimeMillis() / 1000, 86_400L)
+    fun inDays(epochSec: Long): String = when (val n = daysUntil(epochSec)) {
+        0L -> "heute"; 1L -> "morgen"; else -> if (n > 0) "in $n Tagen" else "vor ${-n} Tagen"
+    }
     fun ago(days: Int) = when (days) { 0 -> "heute"; 1 -> "gestern"; else -> "vor $days Handelstagen" }
 }
 
@@ -96,7 +128,6 @@ fun describe(f: Factor, raw: Double): String {
         Factor.RS -> Fmt.signed(raw * 100, 1) + " %-Punkte ggü. Index"
         Factor.TSI -> "TSI " + Fmt.signed(raw, 1)
         Factor.QUALITY -> "Bruttogewinn/Bilanzsumme " + Fmt.num(raw, 2)
-        Factor.VALUE -> "Gewinnrendite " + Fmt.num(raw * 100, 1) + " %" +
-            (if (raw > 0) " (KGV " + Fmt.num(1 / raw, 0) + ")" else " (Verlust)")
+        Factor.VALUE -> Fmt.signed(raw * 100, 1) + " %-Pkt. Gewinnrendite ggü. Richtwert"
     }
 }

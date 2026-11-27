@@ -67,7 +67,7 @@ fun App(vm: MainViewModel = viewModel()) {
     val entry = vm.entries.find { it.symbol == selected }
     if (entry != null && entry.analysis != null) {
         BackHandler { selected = null }
-        DetailScreen(entry.analysis, onBack = { selected = null }, onDelete = {
+        DetailScreen(entry.analysis, vm, onBack = { selected = null }, onDelete = {
             vm.remove(entry.symbol); selected = null
         })
         return

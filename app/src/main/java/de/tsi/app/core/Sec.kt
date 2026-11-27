@@ -10,8 +10,8 @@ import kotlin.math.abs
  */
 object Sec {
     fun userAgent(contact: String): String =
-        if (contact.isBlank()) "TSI-Trends/1.1 (Android app; private non-commercial use)"
-        else "TSI-Trends/1.1 ${contact.trim()}"
+        if (contact.isBlank()) "TSI-Trends/1.2 (Android app; private non-commercial use)"
+        else "TSI-Trends/1.2 ${contact.trim()}"
 
     private fun headers(contact: String) = mapOf("User-Agent" to userAgent(contact), "Accept" to "application/json")
 

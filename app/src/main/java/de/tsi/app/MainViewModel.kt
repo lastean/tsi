@@ -11,7 +11,11 @@ import de.tsi.app.core.Backtest
 import de.tsi.app.core.BacktestResult
 import de.tsi.app.core.Bench
 import de.tsi.app.core.Benchmarks
+import de.tsi.app.core.EventCalendar
 import de.tsi.app.core.Fundamentals
+import de.tsi.app.core.News
+import de.tsi.app.core.NewsItem
+import de.tsi.app.core.Profile
 import de.tsi.app.core.HttpException
 import de.tsi.app.core.MarketContext
 import de.tsi.app.core.MarketView
@@ -34,6 +38,13 @@ import kotlinx.coroutines.withContext
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.time.LocalDate
+
+data class NewsState(
+    val loading: Boolean = false,
+    val items: List<NewsItem> = emptyList(),
+    val error: String? = null,
+    val fetchedAt: Long = 0L,
+)
 
 data class Entry(
     val symbol: String,
@@ -63,11 +74,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var hits by mutableStateOf<List<SearchHit>>(emptyList()); private set
     var searching by mutableStateOf(false); private set
     var searchError by mutableStateOf<String?>(null); private set
+    var news by mutableStateOf<Map<String, NewsState>>(emptyMap()); private set
 
     // Rohdaten (nur auf dem Main-Thread verändert)
     private val stocks = HashMap<String, StockData>()
     private val errors = HashMap<String, String>()
     private val funds = HashMap<String, Fundamentals?>()
+    private val profiles = HashMap<String, Profile?>()
+    private val calendars = HashMap<String, EventCalendar?>()
     private var ctx = MarketContext.EMPTY
 
     private var refreshJob: Job? = null
@@ -135,12 +149,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private class Extras(
+        val funds: Map<String, Fundamentals?>,
+        val profiles: Map<String, Profile?>,
+        val calendars: Map<String, EventCalendar?>,
+    )
+
+    /** Fundamentaldaten, Branche und Termine (jeweils zwischengespeichert). */
     private suspend fun loadFundamentals(s: Settings, notes: MutableList<String>) {
         val eligible = stocks.filter { (_, d) ->
             d.currency.isNotBlank() && !d.symbol.startsWith("^") && !d.symbol.endsWith("-USD")
         }
         if (eligible.isEmpty()) return
-        val result: Map<String, Fundamentals?> = withContext(Dispatchers.IO) {
+        val ex: Extras = withContext(Dispatchers.IO) {
             val tickers: Map<String, Long>? = if (s.secContact.isBlank()) null else try {
                 cache.secTickers(s.secContact)
             } catch (e: Exception) {
@@ -148,18 +169,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 null
             }
             val sem = Semaphore(3)
-            val jobs = eligible.map { (key, d) ->
+            val fJobs = eligible.map { (key, d) ->
                 async { sem.withPermit { key to runCatching { cache.fundamentals(d.symbol) { loadFundamentalsFor(d, tickers, s.secContact) } } } }
             }
-            val out = HashMap<String, Fundamentals?>()
-            var failed = 0
-            for ((k, r) in jobs.awaitAll()) {
-                r.onSuccess { out[k] = it }.onFailure { failed++ }
+            val pJobs = eligible.map { (key, d) ->
+                async { sem.withPermit { key to runCatching { cache.profile(d.symbol) { Yahoo.profile(d.symbol) } } } }
             }
+            // Termine brauchen ggf. Cookie/Crumb: nach dem ersten Fehlschlag nicht weiter anfragen
+            val calFailed = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+            val cJobs = if (!s.calendarOn) emptyList() else eligible.map { (key, d) ->
+                async {
+                    sem.withPermit {
+                        if (calFailed.get() != null) key to Result.failure<EventCalendar?>(calFailed.get()!!)
+                        else key to runCatching { cache.calendar(d.symbol) { Yahoo.calendar(d.symbol) } }.onFailure { calFailed.compareAndSet(null, it) }
+                    }
+                }
+            }
+            val f = HashMap<String, Fundamentals?>()
+            var failed = 0
+            for ((k, r) in fJobs.awaitAll()) r.onSuccess { f[k] = it }.onFailure { failed++ }
             if (failed > 0) notes += "Fundamentaldaten für $failed Aktie(n) nicht abrufbar."
-            out
+            val p = HashMap<String, Profile?>()
+            for ((k, r) in pJobs.awaitAll()) r.onSuccess { p[k] = it }
+            val c = HashMap<String, EventCalendar?>()
+            for ((k, r) in cJobs.awaitAll()) r.onSuccess { c[k] = it }
+            calFailed.get()?.let { notes += "Termine: Yahoo liefert keine Termine (${friendly(it)}). Angezeigt werden geschätzte Zeitfenster." }
+            Extras(f, p, c)
         }
-        funds.putAll(result)
+        funds.putAll(ex.funds)
+        profiles.putAll(ex.profiles)
+        calendars.putAll(ex.calendars)
     }
 
     /** Yahoo zuerst; für US-Aktien ggf. SEC als Ersatz (nur mit Kontakt-E-Mail). */
@@ -187,13 +226,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = settings
         val snap = HashMap(stocks)
         val f = HashMap(funds)
+        val pr = HashMap(profiles)
+        val cal = HashMap(calendars)
         val errs = HashMap(errors)
         val c = ctx
         val w = watch
         val (newEntries, mv) = withContext(Dispatchers.Default) {
             val es = w.map { item ->
                 val d = snap[item.symbol]
-                val a = d?.let { Analysis.build(it, c, if (s.useSec) f[item.symbol] else null, s) }
+                val a = d?.let {
+                    Analysis.build(it, c, if (s.useSec) f[item.symbol] else null, s,
+                        profile = if (s.useSec) pr[item.symbol] else null, calendar = if (s.calendarOn) cal[item.symbol] else null)
+                }
                 when {
                     a != null -> Entry(item.symbol, a.name, a)
                     d != null -> Entry(item.symbol, d.name, error = "Zu wenig Kursdaten für die Auswertung")
@@ -238,7 +282,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!new.useFred && old.useFred) ctx = MarketContext(ctx.benches, null, null, "")
         if (new.secContact != old.secContact) cache.clearFundamentals()
         val refetch = new.historyYears != old.historyYears || new.benchmark != old.benchmark ||
-            (new.useSec && !old.useSec) || (new.useFred && !old.useFred) || new.secContact != old.secContact
+            (new.useSec && !old.useSec) || (new.useFred && !old.useFred) || new.secContact != old.secContact ||
+            (new.calendarOn && !old.calendarOn)
         if (refetch) refresh() else scheduleRecompute()
     }
 
@@ -260,9 +305,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun remove(symbol: String) {
         watch = watch.filterNot { it.symbol == symbol }
         watchStore.save(watch)
-        stocks.remove(symbol); errors.remove(symbol); funds.remove(symbol)
+        stocks.remove(symbol); errors.remove(symbol); funds.remove(symbol); profiles.remove(symbol); calendars.remove(symbol)
         entries = entries.filterNot { it.symbol == symbol }
         scheduleRecompute()
+    }
+
+    // ------------------------------------------------------------ Nachrichten
+
+    /** Lädt Schlagzeilen bei Bedarf (beim Öffnen des Reiters), 15 Minuten im Speicher. */
+    fun loadNews(symbol: String, name: String, force: Boolean = false) {
+        if (!settings.newsOn) return
+        val cur = news[symbol]
+        if (!force && cur != null && (cur.loading || System.currentTimeMillis() - cur.fetchedAt < 15 * 60_000L)) return
+        news = news + (symbol to (cur ?: NewsState()).copy(loading = true, error = null))
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { News.forStock(symbol, name) } }
+            news = news + (symbol to r.fold(
+                { NewsState(items = it, fetchedAt = System.currentTimeMillis()) },
+                { NewsState(items = cur?.items ?: emptyList(), error = friendly(it)) },
+            ))
+        }
     }
 
     // ------------------------------------------------------------ Suche

@@ -2,6 +2,7 @@ package de.tsi.app
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -50,6 +51,7 @@ fun OverviewScreen(vm: MainViewModel, onOpen: (String) -> Unit, modifier: Modifi
             modifier = Modifier.fillMaxSize(),
         ) {
             item { SummaryCard(vm.entries) }
+            item { UpcomingCard(vm.entries, onOpen) }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -124,6 +126,39 @@ private fun SummaryCard(entries: List<Entry>) {
     }
 }
 
+/** Anstehende Quartalszahlen und Ex-Dividenden-Tage der nächsten 45 Tage (nur von Yahoo gelieferte Termine). */
+@Composable
+private fun UpcomingCard(entries: List<Entry>, onOpen: (String) -> Unit) {
+    val now = System.currentTimeMillis() / 1000
+    val horizon = now + 45 * 86_400L
+    data class Ev(val time: Long, val symbol: String, val name: String, val what: String)
+    val events = entries.mapNotNull { e -> e.analysis?.let { e to it } }.flatMap { (e, a) ->
+        val c = a.calendar ?: return@flatMap emptyList<Ev>()
+        listOfNotNull(
+            c.nextEarnings(now)?.takeIf { it <= horizon }?.let { Ev(it, e.symbol, a.name, if (c.earningsEstimate) "Quartalszahlen (geschätzt)" else "Quartalszahlen") },
+            c.exDividend?.takeIf { it in (now - 86_400)..horizon }?.let { Ev(it, e.symbol, a.name, "Ex-Dividende") },
+        )
+    }.sortedBy { it.time }
+    if (events.isEmpty()) return
+    SectionCard("Anstehende Termine", "nächste 45 Tage · Quelle: Yahoo Finance") {
+        events.take(8).forEach { ev ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpen(ev.symbol) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.width(78.dp)) {
+                    Text(Fmt.date(ev.time), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = C.accent)
+                    Text(Fmt.inDays(ev.time), style = MaterialTheme.typography.labelSmall, color = C.muted)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(ev.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ev.what, style = MaterialTheme.typography.labelSmall, color = C.muted)
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StockCard(e: Entry, onClick: () -> Unit, onLongClick: () -> Unit) {
@@ -170,8 +205,14 @@ private fun StockCard(e: Entry, onClick: () -> Unit, onLongClick: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             RecPill(a.rec)
-                            Text("TSI ${Fmt.signed(a.tsiNow)} · ${a.tsiState.label}", style = MaterialTheme.typography.labelSmall,
-                                color = tsiColor(a.tsiState), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val next = a.calendar?.nextEarnings(System.currentTimeMillis() / 1000)
+                            val days = next?.let { Fmt.daysUntil(it) }
+                            if (days != null && days in 0L..14L) {
+                                Pill(if (days == 0L) "Zahlen heute" else "Zahlen in $days T.", C.accent, dot = false)
+                            } else {
+                                Text("TSI ${Fmt.signed(a.tsiNow)} · ${a.tsiState.label}", style = MaterialTheme.typography.labelSmall,
+                                    color = tsiColor(a.tsiState), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                     e.loading -> Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {

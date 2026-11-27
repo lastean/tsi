@@ -6,7 +6,9 @@ import de.tsi.app.core.Bench
 import de.tsi.app.core.Benchmarks
 import de.tsi.app.core.Cboe
 import de.tsi.app.core.Fred
+import de.tsi.app.core.GoogleNews
 import de.tsi.app.core.Macro
+import de.tsi.app.core.News
 import de.tsi.app.core.Treasury
 import de.tsi.app.core.Fundamentals
 import de.tsi.app.core.MarketContext
@@ -53,6 +55,30 @@ class LiveSmokeTest {
                 p("     ${f?.let { "GP=${it.grossProfit} Assets=${it.assets} EPS=${it.eps} GP/A=${it.gpa} Stand=${it.asOf} ${it.currency}" } ?: "keine Daten"}")
             }
         }
+        p("--- Neu in 1.2: Branche, Nachrichten, Termine, Dividenden, Kennzahlen")
+        for (sym in listOf("AAPL", "SAP.DE", "ALV.DE")) {
+            step("Branche $sym") { Yahoo.profile(sym)?.let { "${it.sector} / ${it.industry}" }.also { p("     $it") } ?: error("keine Branche im Suchergebnis") }
+        }
+        step("Yahoo-News AAPL") { Yahoo.news("AAPL").also { p("     ${it.size} Meldungen; erste: ${it.firstOrNull()?.let { n -> "${n.title} | ${n.publisher}" }}") }.size }
+        step("Google News 'SAP Aktie'") { GoogleNews.search("SAP Aktie").also { p("     ${it.size} Meldungen; erste: ${it.firstOrNull()?.let { n -> "${n.title} | ${n.publisher} | ${n.time}" }}") }.size }
+        step("News-Kette Siemens") { News.forStock("SIE.DE", "Siemens Aktiengesellschaft").size.also { p("     $it Meldungen zusammengeführt") } }
+        step("Termine roh ohne Crumb AAPL") {
+            val r = Net.request("https://query2.finance.yahoo.com" + Yahoo.calendarPath("AAPL"), mapOf("User-Agent" to Net.APP_UA))
+            p("     HTTP ${r.code}: ${r.body.take(160)}")
+        }
+        for (sym in listOf("AAPL", "SAP.DE")) {
+            step("Termine $sym") {
+                val c = Yahoo.calendar(sym) ?: error("keine")
+                p("     Zahlen ${c.earnings} geschätzt=${c.earningsEstimate} ExDiv=${c.exDividend} Zahltag=${c.dividendDate}")
+            }
+        }
+        for (sym in listOf("AAPL", "SAP.DE")) {
+            step("Dividenden $sym") { Yahoo.chart(sym, "2y").dividends.also { p("     ${it.size} Zahlungen, letzte ${if (it.size > 0) it.last() else "–"}") }.size }
+            step("Kennzahlen $sym") {
+                val f = Yahoo.fundamentals(sym, if (sym.endsWith(".DE")) "EUR" else "USD") ?: error("keine")
+                p("     Umsatz=${f.revenue} Netto=${f.netIncome} EK=${f.equity} Aktien=${f.shares} EPS-Jahre=${f.epsAnnual} Ø=${f.epsNorm} letztesQuartal=${f.lastPeriod}")
+            }
+        }
         p("--- VIX und Zinsstruktur")
         val start = LocalDate.now().minusYears(5).toEpochDay()
         step("CBOE VIX") { Cboe.vix(start).also { p("     ${it.size} Werte, letzter ${it.last()}") } }
@@ -73,6 +99,7 @@ class LiveSmokeTest {
         val contact = System.getenv("SEC_CONTACT").orEmpty()
         val funds = HashMap<String, Fundamentals>()
         for (d in stocks) step("Fundamentaldaten ${d.symbol}") { Yahoo.fundamentals(d.symbol, d.currency)?.let { funds[d.symbol] = it } ?: error("keine") }
+        val profiles = stocks.associate { it.symbol to runCatching { Yahoo.profile(it.symbol) }.getOrNull() }
         step("SEC ohne Kontakt-E-Mail (erwartet: 403)") { Sec.fetchTickerJson("").length }
         if (contact.isBlank()) {
             p("SKIP SEC mit Kontakt: Repository-Secret SEC_CONTACT nicht gesetzt")
@@ -88,7 +115,8 @@ class LiveSmokeTest {
         val ctx = MarketContext(benches, vix, curve, curveP?.second ?: "")
         for (d: StockData in stocks) {
             step("Analyse ${d.symbol}") {
-                val a = Analysis.build(d, ctx, funds[d.symbol], s) ?: error("zu wenig Daten")
+                val a = Analysis.build(d, ctx, funds[d.symbol], s, profiles[d.symbol]) ?: error("zu wenig Daten")
+                a.valuation?.let { v -> p("     Bewertung: ${v.sectorDe} Richtwert=${v.refPe} KGV=${"%.1f".format(v.pe)} normalisiert=${v.normalized} roh=${"%.4f".format(v.raw)} · MCap=${"%.3g".format(a.marketCap)} KBV=${"%.2f".format(a.priceToBook)} DivRendite=${"%.4f".format(a.dividendYield)}") }
                 p("     Score=${"%.1f".format(a.score)} ${a.rec?.label} | Faktoren ${a.result.used} | Stress=${a.result.stress} | " +
                     a.result.parts.joinToString { "${it.factor.key}=${"%.3f".format(it.raw)}" })
             }

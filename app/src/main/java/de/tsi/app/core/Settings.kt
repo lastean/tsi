@@ -18,6 +18,12 @@ data class Settings(
     val useSec: Boolean = true,
     val secContact: String = "",
     val useFred: Boolean = true,
+    /** Bewertung mit Ø-Gewinn mehrerer Geschäftsjahre */
+    val normalizeEps: Boolean = true,
+    /** Bewertung relativ zum Branchen-Richtwert statt KGV 20 */
+    val sectorRelative: Boolean = true,
+    val newsOn: Boolean = true,
+    val calendarOn: Boolean = true,
 ) {
     fun weight(f: Factor): Double = weights.getOrElse(f.ordinal) { f.defaultWeight }
 
@@ -30,6 +36,7 @@ data class Settings(
         .put("tl", tsiLong).put("ts", tsiShort).put("tg", tsiSignal)
         .put("h", horizonMonths).put("y", historyYears).put("b", benchmark)
         .put("sec", useSec).put("secContact", secContact).put("fred", useFred)
+        .put("ne", normalizeEps).put("sr", sectorRelative).put("news", newsOn).put("cal", calendarOn)
         .toString()
 
     companion object {
@@ -55,6 +62,10 @@ data class Settings(
                     useSec = o.optBoolean("sec", d.useSec),
                     secContact = o.optString("secContact", ""),
                     useFred = o.optBoolean("fred", d.useFred),
+                    normalizeEps = o.optBoolean("ne", d.normalizeEps),
+                    sectorRelative = o.optBoolean("sr", d.sectorRelative),
+                    newsOn = o.optBoolean("news", d.newsOn),
+                    calendarOn = o.optBoolean("cal", d.calendarOn),
                 )
             } catch (e: Exception) {
                 Settings()
