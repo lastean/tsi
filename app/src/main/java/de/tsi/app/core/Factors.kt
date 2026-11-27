@@ -15,7 +15,7 @@ enum class Factor(
     val explain: String,
     /** Trend-/Momentum-Faktor: wird vom Marktfilter gedämpft. */
     val momentum: Boolean,
-    /** Braucht Fundamentaldaten (nur US, SEC). */
+    /** Braucht Fundamentaldaten (Yahoo bzw. SEC). */
     val fundamental: Boolean,
     private val center: Double,
     private val scale: Double,
@@ -53,12 +53,12 @@ enum class Factor(
         true, false, 0.0, 25.0, 1.0, 0.5,
     ),
     QUALITY(
-        "quality", "Qualität (Bruttoprofitabilität)", "Bruttogewinn ÷ Bilanzsumme · nur US-Aktien (SEC)",
+        "quality", "Qualität (Bruttoprofitabilität)", "Bruttogewinn (12 Monate) ÷ Bilanzsumme",
         "Profitable Unternehmen erzielten höhere Renditen (Novy-Marx 2013).",
         false, true, 0.30, 0.15, 1.0, 1.0,
     ),
     VALUE(
-        "value", "Bewertung (Gewinnrendite)", "Gewinn je Aktie ÷ Kurs = 1/KGV · nur US-Aktien (SEC)",
+        "value", "Bewertung (Gewinnrendite)", "Gewinn je Aktie (12 Monate) ÷ Kurs = 1/KGV",
         "Günstig bewertete Aktien schnitten langfristig besser ab (Fama & French 1992). Seit etwa 2007 ist der Effekt aber schwach.",
         false, true, 0.05, 0.03, 1.0, 0.5,
     );
@@ -73,6 +73,8 @@ class Fundamentals(
     val assets: Double,
     val eps: Double,
     val asOf: String,
+    val source: String = "",
+    val currency: String = "",
 ) {
     val gpa: Double
         get() = if (grossProfit.isNaN() || assets.isNaN() || assets <= 0) Double.NaN else grossProfit / assets
@@ -81,12 +83,13 @@ class Fundamentals(
         .put("gp", if (grossProfit.isNaN()) null else grossProfit)
         .put("a", if (assets.isNaN()) null else assets)
         .put("eps", if (eps.isNaN()) null else eps)
-        .put("asOf", asOf)
+        .put("asOf", asOf).put("src", source).put("cur", currency)
 
     companion object {
         fun fromJson(o: org.json.JSONObject) = Fundamentals(
             o.optDouble("gp", Double.NaN), o.optDouble("a", Double.NaN),
             o.optDouble("eps", Double.NaN), o.optString("asOf", ""),
+            o.optString("src", ""), o.optString("cur", ""),
         )
     }
 }

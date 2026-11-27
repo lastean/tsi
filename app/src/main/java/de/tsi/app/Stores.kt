@@ -27,17 +27,19 @@ class Cache(context: Context) {
         return Sec.parseTickers(body).also { tickers = it }
     }
 
-    /** null = keine SEC-Daten für dieses Symbol (z. B. kein US-Unternehmen). */
-    fun fundamentals(symbol: String, tickers: Map<String, Long>, contact: String): Fundamentals? {
-        val key = "f_$symbol"
+    /**
+     * Fundamentaldaten mit 3 Tagen Zwischenspeicher. [loader] liefert null, wenn es keine Daten gibt
+     * (wird ebenfalls gespeichert), und wirft bei Netzfehlern (wird nicht gespeichert).
+     */
+    fun fundamentals(symbol: String, loader: () -> Fundamentals?): Fundamentals? {
+        val key = "f2_$symbol"
         prefs.getString(key, null)?.let { raw ->
             val o = JSONObject(raw)
             if (System.currentTimeMillis() - o.optLong("ts") < 3 * DAY_MS) {
                 return o.optJSONObject("d")?.let { Fundamentals.fromJson(it) }
             }
         }
-        val cik = tickers[symbol.uppercase()]
-        val f = cik?.let { Sec.fundamentals(it, contact) }
+        val f = loader()
         val o = JSONObject().put("ts", System.currentTimeMillis())
         if (f != null) o.put("d", f.toJson())
         prefs.edit().putString(key, o.toString()).apply()
@@ -46,7 +48,7 @@ class Cache(context: Context) {
 
     fun clearFundamentals() {
         val e = prefs.edit()
-        prefs.all.keys.filter { it.startsWith("f_") }.forEach { e.remove(it) }
+        prefs.all.keys.filter { it.startsWith("f_") || it.startsWith("f2_") }.forEach { e.remove(it) }
         e.apply()
     }
 

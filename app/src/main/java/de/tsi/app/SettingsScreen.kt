@@ -71,11 +71,11 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         }
         item {
             SectionCard("Datenquellen") {
-                SwitchRow("SEC EDGAR (US-Fundamentaldaten)", "Qualität und Bewertung für US-Aktien", s.useSec) { v -> upd { it.copy(useSec = v) } }
+                SwitchRow("Fundamentaldaten (Qualität, Bewertung)", "Yahoo Finance; für US-Aktien optional SEC EDGAR", s.useSec) { v -> upd { it.copy(useSec = v) } }
                 ContactField(s.secContact, s.useSec) { c -> upd { it.copy(secContact = c) } }
                 Spacer(Modifier.height(4.dp))
-                SwitchRow("Makrodaten (VIX, Zinsstruktur)", "CBOE und FRED (Federal Reserve Bank of St. Louis)", s.useFred) { v -> upd { it.copy(useFred = v) } }
-                Text("Kurse: Yahoo Finance (inoffiziell), Ersatz: Stooq. VIX: CBOE, Ersatz: FRED.", style = MaterialTheme.typography.labelSmall, color = C.muted)
+                SwitchRow("Makrodaten (VIX, Zinsstruktur)", "CBOE, US-Finanzministerium, FRED, Yahoo", s.useFred) { v -> upd { it.copy(useFred = v) } }
+                Text("Kurse: Yahoo Finance (inoffizielle Schnittstelle), Ersatz: Stooq. Jede Quelle hat Ersatzwege, die automatisch greifen.", style = MaterialTheme.typography.labelSmall, color = C.muted)
             }
         }
         item {
@@ -153,11 +153,11 @@ private fun ContactField(current: String, enabled: Boolean, onSave: (String) -> 
     Column(Modifier.padding(vertical = 4.dp)) {
         OutlinedTextField(
             value = text, onValueChange = { text = it }, enabled = enabled, singleLine = true,
-            label = { Text("Kontakt-E-Mail für die SEC") },
+            label = { Text("Kontakt-E-Mail für die SEC (optional)") },
             modifier = Modifier.fillMaxWidth(),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Pflicht für SEC-Abrufe: Die SEC lehnt Anfragen ohne Kontaktadresse ab (HTTP 403). Die Adresse wird ausschließlich im Kopf der Anfrage an sec.gov gesendet und nur auf diesem Gerät gespeichert.",
+            Text("Nur nötig, wenn Yahoo für eine US-Aktie keine Fundamentaldaten liefert: Die SEC lehnt Anfragen ohne Kontaktadresse ab (HTTP 403). Die Adresse geht ausschließlich an sec.gov und bleibt auf diesem Gerät.",
                 style = MaterialTheme.typography.labelSmall, color = C.muted, modifier = Modifier.weight(1f))
             TextButton(onClick = { onSave(text.trim()) }, enabled = enabled && text.trim() != current) { Text("Speichern") }
         }

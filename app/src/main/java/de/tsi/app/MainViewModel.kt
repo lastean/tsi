@@ -11,7 +11,6 @@ import de.tsi.app.core.Backtest
 import de.tsi.app.core.BacktestResult
 import de.tsi.app.core.Bench
 import de.tsi.app.core.Benchmarks
-import de.tsi.app.core.Fred
 import de.tsi.app.core.Fundamentals
 import de.tsi.app.core.HttpException
 import de.tsi.app.core.MarketContext
@@ -21,6 +20,7 @@ import de.tsi.app.core.Settings
 import de.tsi.app.core.StockData
 import de.tsi.app.core.Macro
 import de.tsi.app.core.Prices
+import de.tsi.app.core.Sec
 import de.tsi.app.core.Yahoo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -98,7 +98,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 async(Dispatchers.IO) { sem.withPermit { b to runCatching { Prices.chart(b, years, Benchmarks.name(b)) } } }
             }
             val vixJob = if (s.useFred) async(Dispatchers.IO) { runCatching { Macro.vix(startDay) } } else null
-            val curveJob = if (s.useFred) async(Dispatchers.IO) { runCatching { Fred.fetch(Fred.CURVE, startDay) } } else null
+            val curveStart = LocalDate.now().minusYears(2).minusMonths(1).toEpochDay()
+            val curveJob = if (s.useFred) async(Dispatchers.IO) { runCatching { Macro.curve(curveStart) } } else null
 
             var stale = 0
             for ((w, r) in stockJobs.awaitAll()) {
@@ -118,15 +119,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             val vix = vixJob?.await()?.onFailure { notes += "VIX: ${friendly(it)}" }?.getOrNull()
                 ?: if (s.useFred) ctx.vix else null
-            val curve = curveJob?.await()?.onFailure { notes += "FRED (Zinskurve): ${friendly(it)}" }?.getOrNull()
-                ?: if (s.useFred) ctx.curve else null
-            ctx = MarketContext(benches, vix, curve)
+            val curve = curveJob?.await()?.onFailure { notes += "Zinsstruktur: ${friendly(it)}" }?.getOrNull()
+                ?: if (s.useFred && ctx.curve != null) ctx.curve!! to ctx.curveLabel else null
+            ctx = MarketContext(benches, vix, curve?.first, curve?.second ?: "")
             recomputeNow()
             lastUpdate = System.currentTimeMillis()
 
-            if (s.useSec && s.secContact.isBlank()) {
-                notes += "Qualität und Bewertung (US-Aktien) sind inaktiv: Die SEC verlangt eine Kontakt-E-Mail. Eintragen unter Stellschrauben → Datenquellen."
-            } else if (s.useSec) {
+            if (s.useSec) {
                 loadFundamentals(s, notes)
                 recomputeNow()
             }
@@ -138,29 +137,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadFundamentals(s: Settings, notes: MutableList<String>) {
         val eligible = stocks.filter { (_, d) ->
-            d.currency == "USD" && !d.symbol.contains('.') && !d.symbol.startsWith("^") && !d.symbol.endsWith("-USD")
+            d.currency.isNotBlank() && !d.symbol.startsWith("^") && !d.symbol.endsWith("-USD")
         }
         if (eligible.isEmpty()) return
         val result: Map<String, Fundamentals?> = withContext(Dispatchers.IO) {
-            val tickers = try {
+            val tickers: Map<String, Long>? = if (s.secContact.isBlank()) null else try {
                 cache.secTickers(s.secContact)
             } catch (e: Exception) {
-                notes += "SEC: ${friendly(e)}" + if (e is HttpException && e.code == 403) " – ggf. Kontakt-E-Mail in den Einstellungen eintragen." else ""
-                return@withContext emptyMap()
+                notes += "SEC: ${friendly(e)}"
+                null
             }
-            val sem = Semaphore(2)
+            val sem = Semaphore(3)
             val jobs = eligible.map { (key, d) ->
-                async { sem.withPermit { key to runCatching { cache.fundamentals(d.symbol, tickers, s.secContact) } } }
+                async { sem.withPermit { key to runCatching { cache.fundamentals(d.symbol) { loadFundamentalsFor(d, tickers, s.secContact) } } } }
             }
             val out = HashMap<String, Fundamentals?>()
             var failed = 0
             for ((k, r) in jobs.awaitAll()) {
                 r.onSuccess { out[k] = it }.onFailure { failed++ }
             }
-            if (failed > 0) notes += "SEC: Fundamentaldaten für $failed Aktie(n) nicht abrufbar."
+            if (failed > 0) notes += "Fundamentaldaten für $failed Aktie(n) nicht abrufbar."
             out
         }
         funds.putAll(result)
+    }
+
+    /** Yahoo zuerst; für US-Aktien ggf. SEC als Ersatz (nur mit Kontakt-E-Mail). */
+    private fun loadFundamentalsFor(d: StockData, tickers: Map<String, Long>?, contact: String): Fundamentals? {
+        var err: Exception? = null
+        val y = try { Yahoo.fundamentals(d.symbol, d.currency) } catch (e: Exception) { err = e; null }
+        if (y != null && !y.gpa.isNaN() && !y.eps.isNaN()) return y
+        val cik = tickers?.get(d.symbol.uppercase())
+        if (cik != null && d.currency == "USD") {
+            try { return Sec.fundamentals(cik, contact) } catch (e: Exception) { if (err == null) err = e }
+        }
+        if (y == null && err != null) throw err
+        return y
     }
 
     private fun friendly(e: Throwable): String = when (e) {
@@ -223,7 +235,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (new == old) return
         settings = new
         settingsStore.save(new)
-        if (!new.useFred && old.useFred) ctx = MarketContext(ctx.benches, null, null)
+        if (!new.useFred && old.useFred) ctx = MarketContext(ctx.benches, null, null, "")
         if (new.secContact != old.secContact) cache.clearFundamentals()
         val refetch = new.historyYears != old.historyYears || new.benchmark != old.benchmark ||
             (new.useSec && !old.useSec) || (new.useFred && !old.useFred) || new.secContact != old.secContact

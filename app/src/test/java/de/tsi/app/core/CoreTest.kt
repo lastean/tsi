@@ -118,6 +118,35 @@ class CoreTest {
         assertEquals(2, cb.size); assertEquals(14.0, cb.last(), 1e-12)
     }
 
+    @Test fun yahooFundamentalsParse() {
+        val json = """{"timeseries":{"result":[
+          {"meta":{"symbol":["SAP.DE"],"type":["trailingGrossProfit"]},"timestamp":[1],
+           "trailingGrossProfit":[{"asOfDate":"2025-06-30","periodType":"TTM","currencyCode":"EUR","reportedValue":{"raw":25000000000,"fmt":"25B"}}]},
+          {"meta":{"symbol":["SAP.DE"],"type":["quarterlyTotalAssets"]},"timestamp":[1,2],
+           "quarterlyTotalAssets":[null,{"asOfDate":"2025-03-31","currencyCode":"EUR","reportedValue":{"raw":70000000000}},
+                                   {"asOfDate":"2025-06-30","currencyCode":"EUR","reportedValue":{"raw":72000000000}}]},
+          {"meta":{"symbol":["SAP.DE"],"type":["trailingDilutedEPS"]},"timestamp":[1],
+           "trailingDilutedEPS":[{"asOfDate":"2025-06-30","currencyCode":"EUR","reportedValue":{"raw":5.2}}]},
+          {"meta":{"symbol":["SAP.DE"],"type":["annualDilutedEPS"]}}
+        ],"error":null}}"""
+        val f = Yahoo.parseFundamentals(json, "EUR")!!
+        assertEquals(25e9 / 72e9, f.gpa, 1e-12)
+        assertEquals(5.2, f.eps, 1e-12)
+        assertEquals("2025-06-30", f.asOf)
+        assertTrue("EPS in fremder Währung wird verworfen", Yahoo.parseFundamentals(json, "USD")!!.eps.isNaN())
+        assertEquals(null, Yahoo.parseFundamentals("""{"timeseries":{"result":[],"error":null}}""", "EUR"))
+        val back = Fundamentals.fromJson(f.toJson())
+        assertEquals(f.gpa, back.gpa, 1e-12); assertEquals("Yahoo Finance", back.source)
+    }
+
+    @Test fun treasuryCsv() {
+        val csv = "Date,\"1 Mo\",\"2 Yr\",\"5 Yr\",\"10 Yr\"\n11/26/2025,4.1,3.50,3.7,4.10\n11/25/2025,4.1,3.60,3.7,4.00\n"
+        val m = java.util.TreeMap<Long, Double>()
+        Treasury.parseCsv(csv, m)
+        assertEquals(2, m.size)
+        assertEquals(0.60, m.lastEntry().value, 1e-9)
+    }
+
     @Test fun yahooChartParse() {
         val json = """{"chart":{"result":[{"meta":{"currency":"USD","symbol":"AAPL","longName":"Apple Inc.","fullExchangeName":"NasdaqGS"},
             "timestamp":[1,2,3],"indicators":{"quote":[{"close":[10.0,null,12.5]}]}}],"error":null}}"""

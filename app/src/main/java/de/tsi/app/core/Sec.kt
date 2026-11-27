@@ -109,6 +109,6 @@ object Sec {
         val assets = newest(cik, listOf("Assets"), "USD", contact, today, ::latestInstant)
         val eps = newest(cik, listOf("EarningsPerShareDiluted", "EarningsPerShareBasic"), "USD/shares", contact, today, ::ttm)
         val asOf = listOfNotNull(gp, assets, eps).maxByOrNull { it.end }?.endDate ?: ""
-        return Fundamentals(gp?.v ?: Double.NaN, assets?.v ?: Double.NaN, eps?.v ?: Double.NaN, asOf)
+        return Fundamentals(gp?.v ?: Double.NaN, assets?.v ?: Double.NaN, eps?.v ?: Double.NaN, asOf, "SEC EDGAR", "USD")
     }
 }

@@ -36,7 +36,7 @@ fun MarketScreen(vm: MainViewModel, modifier: Modifier) {
         item { VixCard(m) }
         item { CurveCard(m) }
         item {
-            Text("Quellen: Yahoo Finance bzw. Stooq (Indizes), CBOE bzw. FRED (VIX), FRED / Federal Reserve Bank of St. Louis (Zinsstruktur).",
+            Text("Quellen: Yahoo Finance bzw. Stooq (Indizes); CBOE, ersatzweise FRED oder Yahoo (VIX); US-Finanzministerium, ersatzweise FRED oder Yahoo (Zinsstruktur).",
                 style = MaterialTheme.typography.labelSmall, color = C.muted)
         }
     }
@@ -128,7 +128,7 @@ private fun VixCard(m: MarketView) {
 
 @Composable
 private fun CurveCard(m: MarketView) {
-    SectionCard("Zinsstruktur USA", "Rendite 10-jährige minus 2-jährige Staatsanleihen") {
+    SectionCard("Zinsstruktur USA", "Rendite lang minus kurz laufender Staatsanleihen" + if (m.curveLabel.isNotBlank()) " · ${m.curveLabel}" else "") {
         val c = m.curve
         if (c == null || c.size < 2) {
             Text("Keine Daten: Makrodaten sind ausgeschaltet oder die Quelle ist nicht erreichbar.", style = MaterialTheme.typography.bodySmall, color = C.muted)

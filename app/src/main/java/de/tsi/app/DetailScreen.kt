@@ -119,17 +119,18 @@ fun DetailScreen(a: Analysis, onBack: () -> Unit, onDelete: () -> Unit) {
             }
 
             // ---- Fundamentaldaten
-            SectionCard("Fundamentaldaten", "Quelle: SEC EDGAR (nur US-Unternehmen)") {
-                val f = a.fundamentals
+            val f = a.fundamentals
+            SectionCard("Fundamentaldaten", if (f != null && f.source.isNotBlank()) "Quelle: ${f.source}" else null) {
                 if (f == null) {
-                    Text("Für diesen Wert liegen keine SEC-Daten vor (nur US-Aktien mit US-GAAP-Berichten), " +
-                        "oder die Quelle ist in den Einstellungen ausgeschaltet.",
+                    Text("Für diesen Wert liegen keine Fundamentaldaten vor (z. B. Index, ETF, Bank ohne Bruttogewinn), " +
+                        "oder die Quelle ist in den Stellschrauben ausgeschaltet.",
                         style = MaterialTheme.typography.bodySmall, color = C.muted)
                 } else {
-                    InfoLine("Bruttogewinn (12 Monate)", if (f.grossProfit.isNaN()) "–" else Fmt.num(f.grossProfit / 1e9, 1) + " Mrd. $")
-                    InfoLine("Bilanzsumme", if (f.assets.isNaN()) "–" else Fmt.num(f.assets / 1e9, 1) + " Mrd. $")
+                    val cur = Fmt.cur(f.currency.ifBlank { a.currency })
+                    InfoLine("Bruttogewinn (12 Monate)", if (f.grossProfit.isNaN()) "–" else Fmt.num(f.grossProfit / 1e9, 1) + " Mrd. " + cur)
+                    InfoLine("Bilanzsumme", if (f.assets.isNaN()) "–" else Fmt.num(f.assets / 1e9, 1) + " Mrd. " + cur)
                     InfoLine("Bruttoprofitabilität (GP/A)", Fmt.num(f.gpa, 2))
-                    InfoLine("Gewinn je Aktie (12 Monate)", if (f.eps.isNaN()) "–" else Fmt.num(f.eps, 2) + " $")
+                    InfoLine("Gewinn je Aktie (12 Monate)", if (f.eps.isNaN()) "–" else Fmt.num(f.eps, 2) + " " + Fmt.cur(a.currency))
                     val ep = if (f.eps.isNaN()) Double.NaN else f.eps / a.price
                     InfoLine("KGV", if (ep.isNaN() || ep <= 0) "–" else Fmt.num(1 / ep, 1))
                     InfoLine("Stand der Daten", f.asOf.ifBlank { "–" })

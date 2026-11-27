@@ -17,8 +17,9 @@ class MarketContext(
     val benches: Map<String, Bench>,
     /** CBOE-Volatilitätsindex (FRED VIXCLS) */
     val vix: Series?,
-    /** Zinsdifferenz 10 J – 2 J US-Staatsanleihen (FRED T10Y2Y) */
+    /** Zinsdifferenz langer minus kurzer US-Staatsanleihen */
     val curve: Series?,
+    val curveLabel: String = "",
 ) {
     fun bench(symbol: String): Bench? = benches[symbol]
 
@@ -57,6 +58,7 @@ class MarketView(
     val filterOn: Boolean,
     val vixThreshold: Double,
     val damp: Double,
+    val curveLabel: String = "",
 ) {
     val vixNow: Double get() = vix?.takeIf { it.size > 0 }?.last() ?: Double.NaN
     val curveNow: Double get() = curve?.takeIf { it.size > 0 }?.last() ?: Double.NaN
@@ -82,7 +84,7 @@ class MarketView(
                     change1d = if (n >= 2) b.series.values[n - 1] / b.series.values[n - 2] - 1 else Double.NaN,
                 )
             }
-            return MarketView(views, ctx.vix?.takeLast(260), ctx.curve?.takeLast(520), s.filterOn, s.vixThreshold, s.damp)
+            return MarketView(views, ctx.vix?.takeLast(260), ctx.curve?.takeLast(520), s.filterOn, s.vixThreshold, s.damp, ctx.curveLabel)
         }
     }
 }

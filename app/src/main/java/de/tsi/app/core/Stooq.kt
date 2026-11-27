@@ -37,7 +37,13 @@ object Stooq {
         val f = DateTimeFormatter.BASIC_ISO_DATE
         val today = LocalDate.now()
         val url = "https://stooq.com/q/d/l/?s=$code&d1=${today.minusYears(years.toLong()).minusMonths(1).format(f)}&d2=${today.format(f)}&i=d"
-        val series = parseCsv(Net.get(url, mapOf("User-Agent" to Net.APP_UA, "Accept" to "text/csv,*/*")))
+        val body = Net.get(url, mapOf("User-Agent" to Net.APP_UA, "Accept" to "text/csv,*/*"))
+        if (!body.trimStart().startsWith("Date", ignoreCase = true)) {
+            // Stooq antwortet mit Text statt CSV (z. B. Limit erreicht oder Schlüssel nötig): Meldung weitergeben
+            val msg = body.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim().take(120)
+            throw IOException("Stooq: " + msg.ifBlank { "leere Antwort" })
+        }
+        val series = parseCsv(body)
         if (series.size < 2) throw IOException("Stooq: keine Daten")
         return StockData(symbol, name.ifBlank { symbol }, currencyFor(symbol), "Kurse: Stooq", series)
     }

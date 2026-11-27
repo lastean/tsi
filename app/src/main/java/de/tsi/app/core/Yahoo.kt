@@ -18,7 +18,7 @@ object Yahoo {
     /** Zuletzt erfolgreiche Abrufvariante wird zuerst probiert. */
     @Volatile var preferred = 0
         private set
-    val strategyNames = listOf("query1 + Browser-Kennung", "query2 + App-Kennung", "query2 + Cookie/Crumb")
+    val strategyNames = listOf("query2 + App-Kennung", "query1 + App-Kennung", "query2 + Cookie/Crumb", "query1 + Browser-Kennung")
 
     @Synchronized
     private fun ensureCrumb() {
@@ -32,9 +32,13 @@ object Yahoo {
         cookie = ck; crumb = c
     }
 
+    /** Nur zur Diagnose: Cookie/Crumb-Ablauf einzeln prüfen. */
+    fun crumbCheck(): String { crumb = null; cookie = null; ensureCrumb(); return "Crumb erhalten (${crumb?.length} Zeichen)" }
+
     private fun attempt(strategy: Int, path: String): String = when (strategy) {
-        0 -> Net.get(Q1 + path, mapOf("User-Agent" to Net.BROWSER_UA, "Accept" to "application/json"))
-        1 -> Net.get(Q2 + path, mapOf("User-Agent" to Net.APP_UA, "Accept" to "application/json"))
+        0 -> Net.get(Q2 + path, mapOf("User-Agent" to Net.APP_UA, "Accept" to "application/json"))
+        1 -> Net.get(Q1 + path, mapOf("User-Agent" to Net.APP_UA, "Accept" to "application/json"))
+        3 -> Net.get(Q1 + path, mapOf("User-Agent" to Net.BROWSER_UA, "Accept" to "application/json"))
         else -> {
             ensureCrumb()
             val sep = if (path.contains('?')) "&" else "?"
@@ -50,7 +54,8 @@ object Yahoo {
 
     private fun getWithFallback(path: String): String {
         var last: Exception? = null
-        val order = (0 until 3).map { (preferred + it) % 3 }
+        val n = strategyNames.size
+        val order = (0 until n).map { (preferred + it) % n }
         for (st in order) {
             try {
                 return attempt(st, path).also { preferred = st }
@@ -100,6 +105,61 @@ object Yahoo {
             currency = meta.str("currency"),
             exchange = meta.str("fullExchangeName").ifBlank { meta.str("exchangeName") },
             series = Series(t.toLongArray(), c.toDoubleArray()),
+        )
+    }
+
+    /** Rohabruf eines Pfads über alle Varianten (für Diagnose). */
+    fun raw(path: String): String = getWithFallback(path)
+
+    private val fundTypes = listOf(
+        "trailingGrossProfit", "annualGrossProfit", "quarterlyTotalAssets", "annualTotalAssets",
+        "trailingDilutedEPS", "annualDilutedEPS",
+    )
+
+    fun fundamentalsPath(symbol: String): String {
+        val enc = URLEncoder.encode(symbol, "UTF-8")
+        val now = System.currentTimeMillis() / 1000
+        val p1 = now - 4L * 365 * 86_400
+        return "/ws/fundamentals-timeseries/v1/finance/timeseries/$enc?symbol=$enc&type=${fundTypes.joinToString(",")}&period1=$p1&period2=$now"
+    }
+
+    /** Fundamentaldaten über die Zeitreihen-Schnittstelle (wie yfinance); null = keine Daten vorhanden. */
+    fun fundamentals(symbol: String, priceCurrency: String): Fundamentals? =
+        parseFundamentals(getWithFallback(fundamentalsPath(symbol)), priceCurrency)
+
+    fun parseFundamentals(body: String, priceCurrency: String): Fundamentals? {
+        val res = JSONObject(body).optJSONObject("timeseries")?.optJSONArray("result") ?: return null
+        class Pt(val date: String, val v: Double, val cur: String)
+        val latest = HashMap<String, Pt>()
+        for (i in 0 until res.length()) {
+            val o = res.optJSONObject(i) ?: continue
+            val type = o.optJSONObject("meta")?.optJSONArray("type")?.optString(0) ?: continue
+            if (type.isBlank()) continue
+            val arr = o.optJSONArray(type) ?: continue
+            for (j in 0 until arr.length()) {
+                val e = arr.optJSONObject(j) ?: continue
+                val raw = e.optJSONObject("reportedValue")?.optDouble("raw", Double.NaN) ?: Double.NaN
+                if (raw.isNaN()) continue
+                val d = e.str("asOfDate")
+                val prev = latest[type]
+                if (prev == null || d > prev.date) latest[type] = Pt(d, raw, e.str("currencyCode"))
+            }
+        }
+        val gp = latest["trailingGrossProfit"] ?: latest["annualGrossProfit"]
+        val assets = latest["quarterlyTotalAssets"] ?: latest["annualTotalAssets"]
+        val eps = latest["trailingDilutedEPS"] ?: latest["annualDilutedEPS"]
+        if (gp == null && assets == null && eps == null) return null
+        // Kennzahlen nur verwenden, wenn die Währungen zusammenpassen (z. B. kein USD-Gewinn zu EUR-Kurs)
+        val gpaOk = gp != null && assets != null && (gp.cur.isBlank() || assets.cur.isBlank() || gp.cur == assets.cur)
+        val epsOk = eps != null && (eps.cur.isBlank() || priceCurrency.isBlank() || eps.cur == priceCurrency)
+        val asOf = listOfNotNull(gp, assets, eps).maxOf { it.date }
+        return Fundamentals(
+            grossProfit = if (gpaOk) gp!!.v else Double.NaN,
+            assets = if (gpaOk) assets!!.v else Double.NaN,
+            eps = if (epsOk) eps!!.v else Double.NaN,
+            asOf = asOf,
+            source = "Yahoo Finance",
+            currency = (gp?.cur ?: assets?.cur ?: eps?.cur ?: "").ifBlank { priceCurrency },
         )
     }
 

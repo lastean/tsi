@@ -87,7 +87,7 @@ object Fmt {
 
 /** Rohwert eines Faktors verständlich formatiert. */
 fun describe(f: Factor, raw: Double): String {
-    if (raw.isNaN()) return if (f.fundamental) "keine Daten (nur US-Aktien)" else "zu wenig Historie"
+    if (raw.isNaN()) return if (f.fundamental) "keine Fundamentaldaten" else "zu wenig Historie"
     return when (f) {
         Factor.MOM -> Fmt.frac(raw) + " in 12 Monaten"
         Factor.HIGH -> if (raw >= 0.995) "am Jahreshoch" else Fmt.num((1 - raw) * 100, 1) + " % unter dem Hoch"
