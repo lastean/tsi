@@ -1,0 +1,188 @@
+package de.tsi.app
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.tsi.app.core.Rec
+
+private val sorts = listOf("Score", "TSI", "Heute", "A–Z")
+
+private fun sortEntries(list: List<Entry>, mode: Int): List<Entry> {
+    val withData = list.filter { it.analysis != null }
+    val rest = list.filter { it.analysis == null }.sortedBy { if (it.loading) 0 else 1 }
+    val sorted = when (mode) {
+        0 -> withData.sortedByDescending { it.analysis!!.score.takeUnless { s -> s.isNaN() } ?: -999.0 }
+        1 -> withData.sortedByDescending { it.analysis!!.tsiNow }
+        2 -> withData.sortedByDescending { it.analysis!!.changePct }
+        else -> withData.sortedBy { it.name.lowercase() }
+    }
+    return sorted + rest
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OverviewScreen(vm: MainViewModel, onOpen: (String) -> Unit, modifier: Modifier) {
+    var sort by rememberSaveable { mutableIntStateOf(0) }
+    var confirmDelete by remember { mutableStateOf<Entry?>(null) }
+    val list = sortEntries(vm.entries, sort)
+    PullToRefreshBox(isRefreshing = vm.refreshing, onRefresh = vm::refresh, modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item { SummaryCard(vm.entries) }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sortieren:", style = MaterialTheme.typography.labelMedium, color = C.muted)
+                    sorts.forEachIndexed { i, s -> FilterChip(selected = sort == i, onClick = { sort = i }, label = { Text(s) }) }
+                }
+            }
+            if (list.isEmpty()) item {
+                Text("Noch keine Aktien. Tippe auf „Aktie hinzufügen“.", color = C.muted, modifier = Modifier.padding(24.dp))
+            }
+            items(list, key = { it.symbol }) { e ->
+                StockCard(e, onClick = { if (e.analysis != null) onOpen(e.symbol) }, onLongClick = { confirmDelete = e })
+            }
+            if (vm.notices.isNotEmpty()) item {
+                SectionCard(container = C.warn.copy(alpha = 0.10f)) {
+                    vm.notices.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = C.warn) }
+                }
+            }
+            item {
+                Text(
+                    "Antippen für Details · gedrückt halten zum Entfernen\nDaten: Yahoo Finance, SEC EDGAR, FRED (teils verzögert) · keine Anlageberatung",
+                    style = MaterialTheme.typography.labelSmall, color = C.muted, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            }
+        }
+    }
+    confirmDelete?.let { e ->
+        DeleteDialog(e.name, onConfirm = { vm.remove(e.symbol); confirmDelete = null }, onDismiss = { confirmDelete = null })
+    }
+}
+
+@Composable
+private fun SummaryCard(entries: List<Entry>) {
+    val list = entries.mapNotNull { it.analysis }.filter { !it.score.isNaN() }
+    if (list.isEmpty()) return
+    val counts = Rec.entries.associateWith { r -> list.count { it.rec == r } }
+    val stressed = list.count { it.result.stress }
+    val avg = list.map { it.score }.average()
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Watchlist-Stimmung", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Ø Score ${Fmt.score(avg)} über ${list.size} Werte", style = MaterialTheme.typography.labelMedium, color = C.muted)
+            }
+            ScoreDial(avg, 44.dp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))) {
+            Rec.entries.reversed().forEach { r ->
+                val c = counts[r] ?: 0
+                if (c > 0) Box(Modifier.weight(c.toFloat()).fillMaxHeight().background(recColor(r)))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Rec.entries.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                row.forEach { r ->
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(recColor(r)))
+                        Spacer(Modifier.width(5.dp))
+                        Text("${counts[r]} ${r.label}", style = MaterialTheme.typography.labelSmall, color = C.text,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        if (stressed > 0) {
+            Spacer(Modifier.height(10.dp))
+            Pill("Marktfilter aktiv bei $stressed Wert(en): Trendsignale gedämpft", C.warn)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StockCard(e: Entry, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val a = e.analysis
+    val accent = recColor(a?.rec)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = C.card),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(5.dp).fillMaxHeight().background(accent))
+            Column(Modifier.padding(14.dp).weight(1f)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text(e.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(e.symbol, a?.exchange?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall, color = C.muted)
+                    }
+                    if (a != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ScoreDial(a.score, 50.dp)
+                            Text(Fmt.score(a.score), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = accent)
+                        }
+                    }
+                }
+                when {
+                    a != null -> {
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(Fmt.price(a.price, a.currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                Text(Fmt.pct(a.changePct) + " heute", style = MaterialTheme.typography.labelMedium,
+                                    color = if (a.changePct >= 0) C.up else C.down)
+                            }
+                            val n = a.closes.size
+                            val last6m = a.closes.copyOfRange(maxOf(0, n - 126), n)
+                            Sparkline(last6m, if (last6m.last() >= last6m.first()) C.up else C.down,
+                                Modifier.width(110.dp).height(38.dp), baseline = last6m.first())
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RecPill(a.rec)
+                            Text("TSI ${Fmt.signed(a.tsiNow)} · ${a.tsiState.label}", style = MaterialTheme.typography.labelSmall,
+                                color = tsiColor(a.tsiState), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    e.loading -> Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Lade Kursdaten …", color = C.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    else -> Text("⚠ ${e.error}", color = C.down, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 10.dp))
+                }
+            }
+        }
+    }
+}

@@ -12,8 +12,8 @@ android {
         applicationId = "de.tsi.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // Fester Schlüssel im Repo, damit neue APK-Versionen die alte ohne Deinstallation
@@ -40,6 +40,16 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    testOptions {
+        unitTests.all {
+            it.testLogging {
+                showStandardStreams = true
+                events("passed", "failed", "skipped")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            }
+            it.environment("LIVE_TESTS", System.getenv("LIVE_TESTS") ?: "0")
+        }
+    }
 }
 
 dependencies {
@@ -55,4 +65,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    // echte org.json-Implementierung für JVM-Tests (android.jar enthält nur Stubs)
+    testImplementation("org.json:json:20240303")
 }

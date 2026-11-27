@@ -21,6 +21,14 @@ jobs:
           gradle-version: '8.14.3'
       - name: Tests und APK bauen
         run: gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
+      - name: Live-Test mit echten Daten (Yahoo, SEC, FRED)
+        continue-on-error: true
+        env:
+          LIVE_TESTS: '1'
+        run: |
+          gradle :app:testDebugUnitTest --tests 'de.tsi.app.live.*' --rerun --no-daemon -q || true
+          echo "===== LIVE-REPORT ====="
+          cat app/build/live-report.txt || echo "kein Report"
       - name: APK umbenennen
         run: cp app/build/outputs/apk/release/app-release.apk TSI-Trends.apk
       - uses: actions/upload-artifact@v4

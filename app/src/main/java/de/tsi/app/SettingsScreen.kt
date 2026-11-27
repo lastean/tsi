@@ -1,0 +1,165 @@
+package de.tsi.app
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import de.tsi.app.core.Benchmarks
+import de.tsi.app.core.Factor
+import de.tsi.app.core.Settings
+import kotlin.math.roundToInt
+
+@Composable
+fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
+    val s = vm.settings
+    fun upd(f: (Settings) -> Settings) = vm.updateSettings(f(vm.settings))
+    var confirmReset by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            SectionCard("Faktor-Gewichte", "0 = aus · 1 = normal · 2 = doppelt. Änderungen wirken sofort.") {
+                Factor.entries.forEach { f ->
+                    WeightRow(f, s.weight(f)) { w -> upd { it.withWeight(f, w) } }
+                }
+            }
+        }
+        item {
+            SectionCard("Marktfilter", "Dämpft Trendfaktoren in Stressphasen") {
+                SwitchRow("Marktfilter aktiv", "Index unter 200-Tage-Linie oder VIX über Schwelle", s.filterOn) { v -> upd { it.copy(filterOn = v) } }
+                SliderRow("Dämpfung der Trendfaktoren", "× " + Fmt.num(s.damp, 2), s.damp.toFloat(), 0f..1f, 19, s.filterOn) { v ->
+                    upd { it.copy(damp = (v * 20).roundToInt() / 20.0) }
+                }
+                SliderRow("VIX-Schwelle", Fmt.num(s.vixThreshold, 0), s.vixThreshold.toFloat(), 15f..45f, 29, s.filterOn) { v ->
+                    upd { it.copy(vixThreshold = v.roundToInt().toDouble()) }
+                }
+            }
+        }
+        item {
+            SectionCard("TSI-Parameter", "Standard nach Blau: 25 / 13 / 7") {
+                SliderRow("Lange Glättung", "${s.tsiLong}", s.tsiLong.toFloat(), 10f..40f, 29) { v -> upd { it.copy(tsiLong = v.roundToInt()) } }
+                SliderRow("Kurze Glättung", "${s.tsiShort}", s.tsiShort.toFloat(), 5f..25f, 19) { v -> upd { it.copy(tsiShort = v.roundToInt()) } }
+                SliderRow("Signallinie", "${s.tsiSignal}", s.tsiSignal.toFloat(), 3f..15f, 11) { v -> upd { it.copy(tsiSignal = v.roundToInt()) } }
+            }
+        }
+        item {
+            SectionCard("Backtest & Historie") {
+                ChipRow("Prognosehorizont", listOf(1, 3, 6).map { it to "$it M" }, s.horizonMonths) { v -> upd { it.copy(horizonMonths = v) } }
+                Spacer(Modifier.height(8.dp))
+                ChipRow("Kurshistorie laden", listOf(5, 10).map { it to "$it Jahre" }, s.historyYears) { v -> upd { it.copy(historyYears = v) } }
+                Text("10 Jahre ergeben einen aussagekräftigeren Backtest, laden aber etwa doppelt so viele Daten.",
+                    style = MaterialTheme.typography.labelSmall, color = C.muted)
+            }
+        }
+        item {
+            SectionCard("Vergleichsindex", "Für relative Stärke, Marktfilter und Backtest") {
+                ChipRow(null, Benchmarks.choices.map { it to if (it == Benchmarks.AUTO) "Automatisch" else Benchmarks.name(it) }, s.benchmark) { v ->
+                    upd { it.copy(benchmark = v) }
+                }
+                Text("Automatisch: deutsche Aktien → DAX, Euroraum → Euro Stoxx 50, USA und Sonstige → S&P 500.",
+                    style = MaterialTheme.typography.labelSmall, color = C.muted)
+            }
+        }
+        item {
+            SectionCard("Datenquellen") {
+                SwitchRow("SEC EDGAR (US-Fundamentaldaten)", "Qualität und Bewertung für US-Aktien", s.useSec) { v -> upd { it.copy(useSec = v) } }
+                ContactField(s.secContact, s.useSec) { c -> upd { it.copy(secContact = c) } }
+                Spacer(Modifier.height(4.dp))
+                SwitchRow("FRED (VIX und Zinsstruktur)", "Federal Reserve Bank of St. Louis", s.useFred) { v -> upd { it.copy(useFred = v) } }
+                Text("Kurse: Yahoo Finance (inoffizielle Schnittstelle, immer aktiv).", style = MaterialTheme.typography.labelSmall, color = C.muted)
+            }
+        }
+        item {
+            OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth()) { Text("Alle Stellschrauben zurücksetzen") }
+        }
+        item {
+            Text("TSI Trends 1.1 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
+                style = MaterialTheme.typography.labelSmall, color = C.muted)
+        }
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Zurücksetzen?") },
+            text = { Text("Alle Gewichte und Parameter auf die Standardwerte setzen?") },
+            confirmButton = { TextButton(onClick = { vm.resetSettings(); confirmReset = false }) { Text("Zurücksetzen") } },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Abbrechen") } },
+            containerColor = C.cardHi,
+        )
+    }
+}
+
+@Composable
+private fun WeightRow(f: Factor, w: Double, onChange: (Double) -> Unit) {
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(f.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(f.short, style = MaterialTheme.typography.labelSmall, color = C.muted)
+            }
+            Text(if (w == 0.0) "aus" else Fmt.num(w, 2), style = MaterialTheme.typography.labelLarge,
+                color = if (w == 0.0) C.muted else C.accent, fontWeight = FontWeight.Bold)
+        }
+        Slider(value = w.toFloat(), onValueChange = { onChange((it * 4).roundToInt() / 4.0) }, valueRange = 0f..2f, steps = 7)
+        Text(f.explain, style = MaterialTheme.typography.labelSmall, color = C.muted)
+    }
+}
+
+@Composable
+private fun SliderRow(
+    title: String, value: String, v: Float, range: ClosedFloatingPointRange<Float>, steps: Int,
+    enabled: Boolean = true, onChange: (Float) -> Unit,
+) {
+    Column(Modifier.padding(vertical = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), color = if (enabled) C.text else C.muted)
+            Text(value, style = MaterialTheme.typography.labelLarge, color = if (enabled) C.accent else C.muted, fontWeight = FontWeight.Bold)
+        }
+        Slider(value = v, onValueChange = onChange, valueRange = range, steps = steps, enabled = enabled)
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(sub, style = MaterialTheme.typography.labelSmall, color = C.muted)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun <T> ChipRow(title: String?, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    if (title != null) Text(title, style = MaterialTheme.typography.bodyMedium)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (v, label) -> FilterChip(selected = v == selected, onClick = { onSelect(v) }, label = { Text(label) }) }
+    }
+}
+
+@Composable
+private fun ContactField(current: String, enabled: Boolean, onSave: (String) -> Unit) {
+    var text by remember(current) { mutableStateOf(current) }
+    Column(Modifier.padding(vertical = 4.dp)) {
+        OutlinedTextField(
+            value = text, onValueChange = { text = it }, enabled = enabled, singleLine = true,
+            label = { Text("Kontakt-E-Mail für die SEC (optional)") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Die SEC verlangt einen Absender im Kopf der Anfrage. Die Adresse wird nur an sec.gov gesendet und nur gebraucht, falls die SEC Anfragen ablehnt.",
+                style = MaterialTheme.typography.labelSmall, color = C.muted, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onSave(text.trim()) }, enabled = enabled && text.trim() != current) { Text("Speichern") }
+        }
+    }
+}

@@ -5,7 +5,9 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -25,20 +27,30 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private fun Modifier.scrub(n: Int, onSel: (Int) -> Unit): Modifier = this
-    .pointerInput(n) {
-        detectTapGestures { p -> onSel(((p.x / size.width) * (n - 1)).roundToInt().coerceIn(0, n - 1)) }
-    }
-    .pointerInput(n) {
-        detectHorizontalDragGestures { change, _ ->
-            onSel(((change.position.x / size.width) * (n - 1)).roundToInt().coerceIn(0, n - 1))
+private fun Modifier.scrub(n: Int, onSel: ((Int) -> Unit)?): Modifier {
+    if (onSel == null || n < 2) return this
+    return this
+        .pointerInput(n) {
+            detectTapGestures { p -> onSel(((p.x / size.width) * (n - 1)).roundToInt().coerceIn(0, n - 1)) }
         }
-    }
+        .pointerInput(n) {
+            detectHorizontalDragGestures { change, _ ->
+                onSel(((change.position.x / size.width) * (n - 1)).roundToInt().coerceIn(0, n - 1))
+            }
+        }
+}
 
+/** Linienzug; NaN-Werte erzeugen Lücken. */
 private fun DrawScope.linePath(v: DoubleArray, y: (Double) -> Float): Path {
     val p = Path()
     val step = if (v.size > 1) size.width / (v.size - 1) else 0f
-    v.forEachIndexed { i, d -> if (i == 0) p.moveTo(0f, y(d)) else p.lineTo(i * step, y(d)) }
+    var pen = false
+    for (i in v.indices) {
+        val d = v[i]
+        if (d.isNaN()) { pen = false; continue }
+        val x = i * step
+        if (!pen) { p.moveTo(x, y(d)); pen = true } else p.lineTo(x, y(d))
+    }
     return p
 }
 
@@ -52,21 +64,50 @@ private fun DrawScope.selMarker(i: Int?, n: Int, ys: List<Pair<Float, Color>>) {
     }
 }
 
-/** Kursverlauf mit Verlaufsfüllung. */
+/** Allgemeines Liniendiagramm mit optionaler Zweitlinie (gestrichelt) und Horizontallinie. */
 @Composable
-fun PriceChart(values: DoubleArray, color: Color, sel: Int?, onSel: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun LineChart(
+    values: DoubleArray,
+    color: Color,
+    modifier: Modifier = Modifier,
+    overlay: DoubleArray? = null,
+    overlayColor: Color = C.signal,
+    hLine: Double? = null,
+    hLineColor: Color = C.muted,
+    fill: Boolean = true,
+    sel: Int? = null,
+    onSel: ((Int) -> Unit)? = null,
+) {
     if (values.size < 2) return
     Canvas(modifier.scrub(values.size, onSel)) {
         val pad = 6.dp.toPx()
-        val min = values.min(); val max = values.max()
+        var min = Double.POSITIVE_INFINITY
+        var max = Double.NEGATIVE_INFINITY
+        fun take(v: Double) { if (!v.isNaN()) { if (v < min) min = v; if (v > max) max = v } }
+        values.forEach(::take)
+        overlay?.forEach(::take)
+        hLine?.let(::take)
+        if (min == Double.POSITIVE_INFINITY) return@Canvas
         val range = (max - min).takeIf { it > 0 } ?: 1.0
         val h = size.height - 2 * pad
         val y = { v: Double -> pad + ((1 - (v - min) / range) * h).toFloat() }
+        hLine?.let {
+            drawLine(hLineColor, Offset(0f, y(it)), Offset(size.width, y(it)), 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
+        }
         val line = linePath(values, y)
-        val fill = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
-        drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = 0.35f), Color.Transparent)))
+        if (fill && !values.first().isNaN() && !values.last().isNaN()) {
+            val area = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
+            drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.32f), Color.Transparent)))
+        }
+        overlay?.let {
+            drawPath(linePath(it, y), overlayColor,
+                style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))))
+        }
         drawPath(line, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        selMarker(sel, values.size, sel?.let { listOf(y(values[it]) to color) } ?: emptyList())
+        if (sel != null && sel in values.indices && !values[sel].isNaN()) {
+            selMarker(sel, values.size, listOf(y(values[sel]) to color))
+        }
     }
 }
 
@@ -93,7 +134,8 @@ fun TsiChart(tsi: DoubleArray, signal: DoubleArray, sel: Int?, onSel: (Int) -> U
         clipRect(bottom = zero) { drawPath(area, C.up.copy(alpha = 0.28f)) }
         clipRect(top = zero) { drawPath(area, C.down.copy(alpha = 0.28f)) }
 
-        drawPath(linePath(signal, y), C.signal, style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))))
+        drawPath(linePath(signal, y), C.signal,
+            style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))))
         drawPath(line, C.text, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
         drawText(tm, "+25", Offset(4.dp.toPx(), y(25.0) - 14.dp.toPx()), labelStyle)
@@ -104,19 +146,46 @@ fun TsiChart(tsi: DoubleArray, signal: DoubleArray, sel: Int?, onSel: (Int) -> U
     }
 }
 
-/** Kleiner TSI-Verlauf für die Liste. */
+/** Kleiner Verlauf für die Liste; [baseline] wird gestrichelt eingezeichnet. */
 @Composable
-fun Sparkline(values: DoubleArray, color: Color, modifier: Modifier = Modifier) {
+fun Sparkline(values: DoubleArray, color: Color, modifier: Modifier = Modifier, baseline: Double? = null) {
     if (values.size < 2) return
     Canvas(modifier) {
-        val min = minOf(values.min(), 0.0); val max = maxOf(values.max(), 0.0)
+        var min = values.min()
+        var max = values.max()
+        baseline?.let { min = minOf(min, it); max = maxOf(max, it) }
         val range = (max - min).takeIf { it > 0 } ?: 1.0
         val y = { v: Double -> ((1 - (v - min) / range) * size.height).toFloat() }
-        drawLine(C.grid, Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)))
+        baseline?.let {
+            drawLine(C.grid, Offset(0f, y(it)), Offset(size.width, y(it)), 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)))
+        }
         val line = linePath(values, y)
-        val area = Path().apply { addPath(line); lineTo(size.width, y(0.0)); lineTo(0f, y(0.0)); close() }
-        drawPath(area, color.copy(alpha = 0.18f))
+        val area = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
+        drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.25f), Color.Transparent)))
         drawPath(line, color, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawCircle(color, 2.5.dp.toPx(), Offset(size.width, y(values.last())))
+    }
+}
+
+/** Balkendiagramm um die Nulllinie (z. B. IC je Stichtag). */
+@Composable
+fun BarChart(values: DoubleArray, modifier: Modifier = Modifier) {
+    if (values.isEmpty()) return
+    Canvas(modifier) {
+        val bound = max(values.maxOf { abs(it) }, 0.05)
+        val mid = size.height / 2
+        val w = size.width / values.size
+        drawLine(C.grid, Offset(0f, mid), Offset(size.width, mid), 1.dp.toPx())
+        values.forEachIndexed { i, v ->
+            val hgt = (v / bound * (mid - 2.dp.toPx())).toFloat()
+            val top = if (hgt >= 0) mid - hgt else mid
+            drawRoundRect(
+                if (v >= 0) C.up else C.down,
+                topLeft = Offset(i * w + w * 0.15f, top),
+                size = Size(w * 0.7f, abs(hgt).coerceAtLeast(1f)),
+                cornerRadius = CornerRadius(2.dp.toPx()),
+            )
+        }
     }
 }

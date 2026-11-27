@@ -1,0 +1,166 @@
+package de.tsi.app.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.random.Random
+
+class CoreTest {
+    private val DAY = Series.DAY
+
+    private fun daily(values: DoubleArray, start: LocalDate = LocalDate.of(2015, 1, 1)): Series {
+        // nur Werktage, Zeitstempel 14:30 UTC
+        val t = LongArray(values.size)
+        var d = start
+        for (i in values.indices) {
+            while (d.dayOfWeek.value >= 6) d = d.plusDays(1)
+            t[i] = d.toEpochDay() * DAY + 14 * 3600 + 1800
+            d = d.plusDays(1)
+        }
+        return Series(t, values)
+    }
+
+    @Test fun tsiSteadyRiseIs100() {
+        val c = DoubleArray(300) { 100.0 + it }
+        assertEquals(100.0, Ind.tsi(c, 25, 13).last(), 1e-9)
+        assertEquals(-100.0, Ind.tsi(DoubleArray(300) { 400.0 - it }, 25, 13).last(), 1e-9)
+    }
+
+    @Test fun emaAndSma() {
+        val e = Ind.ema(doubleArrayOf(1.0, 2.0, 3.0), 3)
+        assertEquals(2.25, e[2], 1e-12)
+        val s = Ind.sma(doubleArrayOf(1.0, 2.0, 3.0, 4.0), 2)
+        assertTrue(s[0].isNaN())
+        assertEquals(3.5, s[3], 1e-12)
+    }
+
+    @Test fun volatility() {
+        val c = DoubleArray(100) { 100.0 * exp(0.01 * it) } // konstante log-Rendite -> Vol 0
+        assertEquals(0.0, Ind.annVol(c, 99, 63), 1e-9)
+    }
+
+    @Test fun spearmanAndRanks() {
+        assertEquals(1.0, Stats.spearman(doubleArrayOf(1.0, 2.0, 3.0, 10.0), doubleArrayOf(5.0, 6.0, 7.0, 8.0)), 1e-12)
+        assertEquals(-1.0, Stats.spearman(doubleArrayOf(1.0, 2.0, 3.0), doubleArrayOf(3.0, 2.0, 1.0)), 1e-12)
+        val r = Stats.ranks(doubleArrayOf(10.0, 20.0, 20.0, 5.0))
+        assertEquals(2.0, r[0], 1e-12); assertEquals(3.5, r[1], 1e-12); assertEquals(1.0, r[3], 1e-12)
+    }
+
+    @Test fun factorDirections() {
+        assertTrue(Factor.LOWVOL.transform(0.15) > 0)
+        assertTrue(Factor.LOWVOL.transform(0.50) < 0)
+        assertTrue(Factor.MOM.transform(0.3) > 0.7)
+        assertTrue(Factor.HIGH.transform(1.0) > 0.9)
+        assertTrue(Factor.VALUE.transform(-0.02) < -0.9)
+        assertTrue(Factor.MOM.transform(Double.NaN).isNaN())
+    }
+
+    @Test fun scoreAndDamping() {
+        val raw = DoubleArray(Factor.entries.size) { Double.NaN }
+        raw[Factor.MOM.ordinal] = 0.4
+        raw[Factor.LOWVOL.ordinal] = 0.2
+        val s = Settings()
+        val normal = Factors.score(raw, s, stress = false)
+        val stress = Factors.score(raw, s, stress = true)
+        assertEquals(2, normal.used)
+        assertTrue(normal.score > 0)
+        assertTrue(stress.score < normal.score)
+        val off = Factors.score(raw, s.withWeight(Factor.MOM, 0.0), false)
+        assertEquals(1, off.used)
+        assertTrue(Factors.score(DoubleArray(Factor.entries.size) { Double.NaN }, s, false).score.isNaN())
+    }
+
+    @Test fun recThresholds() {
+        assertEquals(Rec.STRONG_POS, Rec.of(40.0))
+        assertEquals(Rec.POS, Rec.of(15.0))
+        assertEquals(Rec.NEUTRAL, Rec.of(0.0))
+        assertEquals(Rec.NEUTRAL, Rec.of(-15.0))
+        assertEquals(Rec.NEG, Rec.of(-15.1))
+        assertEquals(Rec.STRONG_NEG, Rec.of(-99.0))
+    }
+
+    @Test fun settingsRoundtrip() {
+        val s = Settings().withWeight(Factor.TSI, 1.75).copy(damp = 0.3, horizonMonths = 6, benchmark = "^GSPC", secContact = "x")
+        assertEquals(s, Settings.fromJson(s.toJson()))
+        assertEquals(Settings(), Settings.fromJson("kaputt"))
+    }
+
+    @Test fun benchmarkMapping() {
+        assertEquals("^GDAXI", Benchmarks.forSymbol("SAP.DE", Benchmarks.AUTO))
+        assertEquals("^GSPC", Benchmarks.forSymbol("AAPL", Benchmarks.AUTO))
+        assertEquals("^STOXX50E", Benchmarks.forSymbol("MC.PA", Benchmarks.AUTO))
+        assertEquals("^GSPC", Benchmarks.forSymbol("SAP.DE", "^GSPC"))
+    }
+
+    @Test fun seriesAsOf() {
+        val s = Series(longArrayOf(10, 20, 30), doubleArrayOf(1.0, 2.0, 3.0))
+        assertEquals(-1, s.asOf(5)); assertEquals(1, s.asOf(25)); assertEquals(2, s.asOf(99))
+        assertTrue(s.valueAsOf(30 + Series.MAX_AGE + 1).isNaN())
+    }
+
+    @Test fun fredCsv() {
+        val csv = "observation_date,VIXCLS\n2024-01-02,13.20\n2024-01-03,.\n2024-01-04,14.10\n"
+        val s = Fred.parseCsv(csv)
+        assertEquals(2, s.size); assertEquals(14.1, s.last(), 1e-12)
+        assertEquals(1, Fred.parseCsv("DATE,T10Y2Y\n2024-01-02,-0.35\n").size)
+    }
+
+    @Test fun yahooChartParse() {
+        val json = """{"chart":{"result":[{"meta":{"currency":"USD","symbol":"AAPL","longName":"Apple Inc.","fullExchangeName":"NasdaqGS"},
+            "timestamp":[1,2,3],"indicators":{"quote":[{"close":[10.0,null,12.5]}]}}],"error":null}}"""
+        val d = Yahoo.parseChart(json, "AAPL")
+        assertEquals("Apple Inc.", d.name); assertEquals("NasdaqGS", d.exchange); assertEquals(2, d.series.size)
+    }
+
+    @Test fun secTtmAndInstant() {
+        fun day(s: String) = LocalDate.parse(s).toEpochDay()
+        val json = """{"units":{"USD":[
+            {"start":"2022-10-01","end":"2023-09-30","val":100,"form":"10-K","filed":"2023-11-01"},
+            {"start":"2023-10-01","end":"2023-12-31","val":30,"form":"10-Q","filed":"2024-02-01"},
+            {"start":"2022-10-01","end":"2022-12-31","val":25,"form":"10-Q","filed":"2023-02-01"},
+            {"start":"2022-10-01","end":"2022-12-31","val":25,"form":"10-Q","filed":"2024-02-01"}
+        ]}}"""
+        val v = Sec.ttm(Sec.parseFacts(json, "USD"))
+        assertNotNull(v)
+        assertEquals(105.0, v!!.v, 1e-9)
+        assertEquals(day("2023-12-31"), v.end)
+        val inst = """{"units":{"USD":[{"end":"2023-09-30","val":500,"filed":"2023-11-01"},{"end":"2023-12-31","val":520,"filed":"2024-02-01"}]}}"""
+        assertEquals(520.0, Sec.latestInstant(Sec.parseFacts(inst, "USD"))!!.v, 1e-9)
+        val tick = """{"0":{"cik_str":320193,"ticker":"AAPL","title":"Apple Inc."},"1":{"cik_str":789019,"ticker":"MSFT","title":"Microsoft"}}"""
+        assertEquals(320193L, Sec.parseTickers(tick)["AAPL"])
+    }
+
+    /** Synthetischer Markt mit persistenter Drift: Momentum muss positive Prognosekraft zeigen. */
+    @Test fun backtestDetectsPersistentDrift() {
+        val rnd = Random(42)
+        val n = 1300
+        val bench = DoubleArray(n).also { it[0] = 100.0; for (i in 1 until n) it[i] = it[i - 1] * exp(0.0002 + 0.008 * rnd.nextDouble(-1.0, 1.0)) }
+        val stocks = (0 until 8).map { k ->
+            val drift = (k - 3.5) * 0.0006
+            val c = DoubleArray(n).also { it[0] = 50.0; for (i in 1 until n) it[i] = it[i - 1] * exp(drift + 0.012 * rnd.nextDouble(-1.0, 1.0)) }
+            StockData("S$k", "Stock $k", "USD", "X", daily(c))
+        }
+        val ctx = MarketContext(mapOf("^GSPC" to Bench("^GSPC", daily(bench))), null, null)
+        val r = Backtest.run(stocks, ctx, Settings(benchmark = "^GSPC", filterOn = false))
+        assertNotNull(r)
+        r!!
+        println("Synthetik: Perioden=${r.periods} IC=${r.meanIc} t=${r.icT} Treffer=${r.hitRate} Spread=${r.spreadMean}")
+        assertTrue(r.periods >= 10)
+        assertTrue("IC sollte deutlich positiv sein", r.meanIc > 0.3)
+        assertTrue(r.spreadMean > 0)
+        assertTrue(r.terciles[2] > r.terciles[0])
+        assertTrue(abs(r.hitRate - 0.5) < 0.5)
+
+        val a = Analysis.build(stocks[7], ctx, null, Settings(benchmark = "^GSPC"))
+        assertNotNull(a)
+        assertTrue("stärkste Drift -> positiver Score", a!!.score > 15)
+        val worst = Analysis.build(stocks[0], ctx, null, Settings(benchmark = "^GSPC"))!!
+        assertTrue(worst.score < a.score)
+        val mv = MarketView.build(ctx, Settings(), listOf("^GSPC"))
+        assertEquals(1, mv.benches.size)
+    }
+}

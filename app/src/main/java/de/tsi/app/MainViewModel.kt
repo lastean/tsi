@@ -6,6 +6,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import de.tsi.app.core.Analysis
+import de.tsi.app.core.Backtest
+import de.tsi.app.core.BacktestResult
+import de.tsi.app.core.Bench
+import de.tsi.app.core.Benchmarks
+import de.tsi.app.core.Fred
+import de.tsi.app.core.Fundamentals
+import de.tsi.app.core.HttpException
+import de.tsi.app.core.MarketContext
+import de.tsi.app.core.MarketView
+import de.tsi.app.core.SearchHit
+import de.tsi.app.core.Settings
+import de.tsi.app.core.StockData
+import de.tsi.app.core.Yahoo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -17,6 +31,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.time.LocalDate
 
 data class Entry(
     val symbol: String,
@@ -28,80 +43,213 @@ data class Entry(
 }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = WatchlistStore(app)
-    private var watch = store.load()
+    private val watchStore = WatchlistStore(app)
+    private val settingsStore = SettingsStore(app)
+    private val cache = Cache(app)
+    private var watch = watchStore.load()
 
-    var entries by mutableStateOf(watch.map { Entry(it.symbol, it.name) })
-        private set
-    var refreshing by mutableStateOf(false)
-        private set
-    var lastUpdate by mutableStateOf<Long?>(null)
-        private set
+    var settings by mutableStateOf(settingsStore.load()); private set
+    var entries by mutableStateOf(watch.map { Entry(it.symbol, it.name) }); private set
+    var market by mutableStateOf<MarketView?>(null); private set
+    var backtest by mutableStateOf<BacktestResult?>(null); private set
+    var backtestBusy by mutableStateOf(false); private set
+    var refreshing by mutableStateOf(false); private set
+    var lastUpdate by mutableStateOf<Long?>(null); private set
+    var notices by mutableStateOf<List<String>>(emptyList()); private set
 
-    var query by mutableStateOf("")
-        private set
-    var hits by mutableStateOf<List<SearchHit>>(emptyList())
-        private set
-    var searching by mutableStateOf(false)
-        private set
-    var searchError by mutableStateOf<String?>(null)
-        private set
+    var query by mutableStateOf(""); private set
+    var hits by mutableStateOf<List<SearchHit>>(emptyList()); private set
+    var searching by mutableStateOf(false); private set
+    var searchError by mutableStateOf<String?>(null); private set
+
+    // Rohdaten (nur auf dem Main-Thread verändert)
+    private val stocks = HashMap<String, StockData>()
+    private val errors = HashMap<String, String>()
+    private val funds = HashMap<String, Fundamentals?>()
+    private var ctx = MarketContext.EMPTY
+
+    private var refreshJob: Job? = null
+    private var recomputeJob: Job? = null
+    private var backtestJob: Job? = null
     private var searchJob: Job? = null
 
     init { refresh() }
 
+    // ------------------------------------------------------------ Laden
+
     fun refresh() {
-        if (refreshing) return
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             refreshing = true
+            val s = settings
+            val notes = mutableListOf<String>()
+            val list = watch
+            val range = "${s.historyYears}y"
             val sem = Semaphore(6)
-            val result = watch.map { w -> async { sem.withPermit { load(w) } } }.awaitAll()
-            // Einträge, die während des Ladens entfernt wurden, nicht wieder einfügen
-            val keep = watch.map { it.symbol }.toSet()
-            entries = result.filter { it.symbol in keep }
+            val benchSyms = (list.map { Benchmarks.forSymbol(it.symbol, s.benchmark) } + listOf("^GDAXI", "^GSPC")).distinct()
+            val startDay = LocalDate.now().minusYears(s.historyYears.toLong()).minusMonths(2).toEpochDay()
+
+            val stockJobs = list.map { w ->
+                async(Dispatchers.IO) { sem.withPermit { w to runCatching { Yahoo.chart(w.symbol, range) } } }
+            }
+            val benchJobs = benchSyms.map { b ->
+                async(Dispatchers.IO) { sem.withPermit { b to runCatching { Yahoo.chart(b, range) } } }
+            }
+            val vixJob = if (s.useFred) async(Dispatchers.IO) { runCatching { Fred.fetch(Fred.VIX, startDay) } } else null
+            val curveJob = if (s.useFred) async(Dispatchers.IO) { runCatching { Fred.fetch(Fred.CURVE, startDay) } } else null
+
+            var stale = 0
+            for ((w, r) in stockJobs.awaitAll()) {
+                r.onSuccess { d ->
+                    stocks[w.symbol] = if (w.name.isBlank()) d else d.copy(name = w.name)
+                    errors.remove(w.symbol)
+                }.onFailure { e ->
+                    if (stocks.containsKey(w.symbol)) stale++ else errors[w.symbol] = friendly(e)
+                }
+            }
+            if (stale > 0) notes += "$stale Aktie(n) konnten nicht aktualisiert werden, es werden ältere Kurse gezeigt."
+
+            val benches = HashMap(ctx.benches)
+            for ((b, r) in benchJobs.awaitAll()) {
+                r.onSuccess { benches[b] = Bench(b, it.series) }
+                    .onFailure { notes += "Index ${Benchmarks.name(b)}: ${friendly(it)}" }
+            }
+            val vix = vixJob?.await()?.onFailure { notes += "FRED (VIX): ${friendly(it)}" }?.getOrNull()
+                ?: if (s.useFred) ctx.vix else null
+            val curve = curveJob?.await()?.onFailure { notes += "FRED (Zinskurve): ${friendly(it)}" }?.getOrNull()
+                ?: if (s.useFred) ctx.curve else null
+            ctx = MarketContext(benches, vix, curve)
+            recomputeNow()
             lastUpdate = System.currentTimeMillis()
+
+            if (s.useSec) {
+                loadFundamentals(s, notes)
+                recomputeNow()
+            }
+            notices = notes
             refreshing = false
+            runBacktest()
         }
     }
 
-    private suspend fun load(w: WatchItem): Entry = withContext(Dispatchers.IO) {
-        try {
-            val d = YahooApi.chart(w.symbol)
-            val name = w.name.ifBlank { d.longName }
-            val a = Analysis.from(d, name)
-            if (a == null) Entry(w.symbol, name, error = "Zu wenig Kursdaten für den TSI")
-            else Entry(w.symbol, name, a)
-        } catch (e: Exception) {
-            Entry(w.symbol, w.name.ifBlank { w.symbol }, error = friendly(e))
+    private suspend fun loadFundamentals(s: Settings, notes: MutableList<String>) {
+        val eligible = stocks.filter { (_, d) ->
+            d.currency == "USD" && !d.symbol.contains('.') && !d.symbol.startsWith("^") && !d.symbol.endsWith("-USD")
         }
+        if (eligible.isEmpty()) return
+        val result: Map<String, Fundamentals?> = withContext(Dispatchers.IO) {
+            val tickers = try {
+                cache.secTickers(s.secContact)
+            } catch (e: Exception) {
+                notes += "SEC: ${friendly(e)}" + if (e is HttpException && e.code == 403) " – ggf. Kontakt-E-Mail in den Einstellungen eintragen." else ""
+                return@withContext emptyMap()
+            }
+            val sem = Semaphore(2)
+            val jobs = eligible.map { (key, d) ->
+                async { sem.withPermit { key to runCatching { cache.fundamentals(d.symbol, tickers, s.secContact) } } }
+            }
+            val out = HashMap<String, Fundamentals?>()
+            var failed = 0
+            for ((k, r) in jobs.awaitAll()) {
+                r.onSuccess { out[k] = it }.onFailure { failed++ }
+            }
+            if (failed > 0) notes += "SEC: Fundamentaldaten für $failed Aktie(n) nicht abrufbar."
+            out
+        }
+        funds.putAll(result)
     }
 
-    private fun friendly(e: Exception): String = when (e) {
+    private fun friendly(e: Throwable): String = when (e) {
         is UnknownHostException -> "Keine Internetverbindung"
         is SocketTimeoutException -> "Zeitüberschreitung"
         else -> e.message ?: "Unbekannter Fehler"
     }
+
+    // ------------------------------------------------------------ Berechnen
+
+    private suspend fun recomputeNow() {
+        val s = settings
+        val snap = HashMap(stocks)
+        val f = HashMap(funds)
+        val errs = HashMap(errors)
+        val c = ctx
+        val w = watch
+        val (newEntries, mv) = withContext(Dispatchers.Default) {
+            val es = w.map { item ->
+                val d = snap[item.symbol]
+                val a = d?.let { Analysis.build(it, c, if (s.useSec) f[item.symbol] else null, s) }
+                when {
+                    a != null -> Entry(item.symbol, a.name, a)
+                    d != null -> Entry(item.symbol, d.name, error = "Zu wenig Kursdaten für die Auswertung")
+                    errs[item.symbol] != null -> Entry(item.symbol, item.name.ifBlank { item.symbol }, error = errs[item.symbol])
+                    else -> Entry(item.symbol, item.name.ifBlank { item.symbol })
+                }
+            }
+            es to MarketView.build(c, s, w.map { Benchmarks.forSymbol(it.symbol, s.benchmark) })
+        }
+        entries = newEntries
+        market = mv
+    }
+
+    private fun scheduleRecompute() {
+        recomputeJob?.cancel()
+        recomputeJob = viewModelScope.launch {
+            delay(150)
+            recomputeNow()
+            runBacktest()
+        }
+    }
+
+    private fun runBacktest() {
+        backtestJob?.cancel()
+        val s = settings
+        val list = watch.mapNotNull { stocks[it.symbol] }
+        val c = ctx
+        backtestJob = viewModelScope.launch {
+            backtestBusy = true
+            backtest = withContext(Dispatchers.Default) { Backtest.run(list, c, s) }
+            backtestBusy = false
+        }
+    }
+
+    // ------------------------------------------------------------ Einstellungen
+
+    fun updateSettings(new: Settings) {
+        val old = settings
+        if (new == old) return
+        settings = new
+        settingsStore.save(new)
+        if (!new.useFred && old.useFred) ctx = MarketContext(ctx.benches, null, null)
+        if (new.secContact != old.secContact) cache.clearFundamentals()
+        val refetch = new.historyYears != old.historyYears || new.benchmark != old.benchmark ||
+            (new.useSec && !old.useSec) || (new.useFred && !old.useFred) || new.secContact != old.secContact
+        if (refetch) refresh() else scheduleRecompute()
+    }
+
+    fun resetSettings() = updateSettings(Settings(secContact = settings.secContact))
+
+    // ------------------------------------------------------------ Watchlist
 
     fun contains(symbol: String) = watch.any { it.symbol.equals(symbol, true) }
 
     fun add(symbol: String, name: String) {
         val sym = symbol.trim().uppercase()
         if (sym.isEmpty() || contains(sym)) return
-        val item = WatchItem(sym, name)
-        watch = watch + item
-        store.save(watch)
+        watch = watch + WatchItem(sym, name)
+        watchStore.save(watch)
         entries = entries + Entry(sym, name.ifBlank { sym })
-        viewModelScope.launch {
-            val e = load(item)
-            entries = entries.map { if (it.symbol == sym) e else it }
-        }
+        refresh()
     }
 
     fun remove(symbol: String) {
         watch = watch.filterNot { it.symbol == symbol }
-        store.save(watch)
+        watchStore.save(watch)
+        stocks.remove(symbol); errors.remove(symbol); funds.remove(symbol)
         entries = entries.filterNot { it.symbol == symbol }
+        scheduleRecompute()
     }
+
+    // ------------------------------------------------------------ Suche
 
     fun onQuery(q: String) {
         query = q
@@ -112,7 +260,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             delay(350)
             searching = true
             try {
-                hits = withContext(Dispatchers.IO) { YahooApi.search(q.trim()) }
+                hits = withContext(Dispatchers.IO) { Yahoo.search(q.trim()) }
             } catch (e: Exception) {
                 hits = emptyList()
                 searchError = friendly(e)

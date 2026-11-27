@@ -1,56 +1,33 @@
-package de.tsi.app
+package de.tsi.app.core
 
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
-
-class ChartData(
-    val symbol: String,
-    val longName: String,
-    val currency: String,
-    val exchange: String,
-    val times: LongArray,
-    val closes: DoubleArray,
-)
 
 data class SearchHit(val symbol: String, val name: String, val exchange: String, val type: String)
 
 /** Inoffizielle, öffentliche Yahoo-Finance-Endpunkte (kein API-Schlüssel nötig). */
-object YahooApi {
-    private const val UA =
-        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
-
-    private fun get(url: String): String {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 15_000
-        conn.setRequestProperty("User-Agent", UA)
-        conn.setRequestProperty("Accept", "application/json")
-        try {
-            val code = conn.responseCode
-            if (code == 404) throw IOException("Symbol nicht gefunden")
-            if (code !in 200..299) throw IOException("Serverfehler (HTTP $code)")
-            return conn.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
-    }
+object Yahoo {
+    private val headers = mapOf("User-Agent" to Net.BROWSER_UA, "Accept" to "application/json")
 
     private fun getWithFallback(path: String): String = try {
-        get("https://query1.finance.yahoo.com$path")
+        Net.get("https://query1.finance.yahoo.com$path", headers)
+    } catch (e: HttpException) {
+        if (e.code == 404) throw e
+        Net.get("https://query2.finance.yahoo.com$path", headers)
     } catch (e: IOException) {
-        if (e.message == "Symbol nicht gefunden") throw e
-        get("https://query2.finance.yahoo.com$path")
+        Net.get("https://query2.finance.yahoo.com$path", headers)
     }
 
-    private fun JSONObject.str(key: String): String =
+    internal fun JSONObject.str(key: String): String =
         if (!has(key) || isNull(key)) "" else optString(key, "")
 
-    fun chart(symbol: String, range: String = "2y"): ChartData {
+    fun chart(symbol: String, range: String): StockData {
         val enc = URLEncoder.encode(symbol, "UTF-8")
-        val body = getWithFallback("/v8/finance/chart/$enc?range=$range&interval=1d&includePrePost=false")
+        return parseChart(getWithFallback("/v8/finance/chart/$enc?range=$range&interval=1d&includePrePost=false"), symbol)
+    }
+
+    fun parseChart(body: String, symbol: String): StockData {
         val root = JSONObject(body).getJSONObject("chart")
         val results = root.optJSONArray("result")
         if (results == null || results.length() == 0) {
@@ -60,32 +37,33 @@ object YahooApi {
         val r = results.getJSONObject(0)
         val meta = r.getJSONObject("meta")
         val ts = r.optJSONArray("timestamp") ?: throw IOException("Keine Kursdaten")
-        val closeArr = r.getJSONObject("indicators").getJSONArray("quote")
-            .getJSONObject(0).getJSONArray("close")
+        val closeArr = r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).getJSONArray("close")
         val t = ArrayList<Long>(ts.length())
         val c = ArrayList<Double>(ts.length())
         for (i in 0 until minOf(ts.length(), closeArr.length())) {
             if (closeArr.isNull(i)) continue
             val v = closeArr.optDouble(i, Double.NaN)
             if (v.isNaN() || v <= 0.0) continue
-            t.add(ts.getLong(i)); c.add(v)
+            val time = ts.getLong(i)
+            if (t.isNotEmpty() && time <= t.last()) continue
+            t.add(time); c.add(v)
         }
-        val name = meta.str("longName").ifBlank { meta.str("shortName") }.ifBlank { symbol }
-        return ChartData(
+        if (t.size < 2) throw IOException("Keine Kursdaten")
+        return StockData(
             symbol = meta.str("symbol").ifBlank { symbol },
-            longName = name,
+            name = meta.str("longName").ifBlank { meta.str("shortName") }.ifBlank { symbol },
             currency = meta.str("currency"),
             exchange = meta.str("fullExchangeName").ifBlank { meta.str("exchangeName") },
-            times = t.toLongArray(),
-            closes = c.toDoubleArray(),
+            series = Series(t.toLongArray(), c.toDoubleArray()),
         )
     }
 
     fun search(query: String): List<SearchHit> {
         val enc = URLEncoder.encode(query, "UTF-8")
-        val body = getWithFallback(
-            "/v1/finance/search?q=$enc&quotesCount=12&newsCount=0&listsCount=0&lang=de-DE&region=DE"
-        )
+        return parseSearch(getWithFallback("/v1/finance/search?q=$enc&quotesCount=12&newsCount=0&listsCount=0&lang=de-DE&region=DE"))
+    }
+
+    fun parseSearch(body: String): List<SearchHit> {
         val quotes = JSONObject(body).optJSONArray("quotes") ?: return emptyList()
         val out = ArrayList<SearchHit>()
         for (i in 0 until quotes.length()) {
