@@ -8,15 +8,60 @@ data class SearchHit(val symbol: String, val name: String, val exchange: String,
 
 /** Inoffizielle, öffentliche Yahoo-Finance-Endpunkte (kein API-Schlüssel nötig). */
 object Yahoo {
-    private val headers = mapOf("User-Agent" to Net.BROWSER_UA, "Accept" to "application/json")
+    private const val Q1 = "https://query1.finance.yahoo.com"
+    private const val Q2 = "https://query2.finance.yahoo.com"
 
-    private fun getWithFallback(path: String): String = try {
-        Net.get("https://query1.finance.yahoo.com$path", headers)
-    } catch (e: HttpException) {
-        if (e.code == 404) throw e
-        Net.get("https://query2.finance.yahoo.com$path", headers)
-    } catch (e: IOException) {
-        Net.get("https://query2.finance.yahoo.com$path", headers)
+    // Cookie/Crumb-Ablauf (wie yfinance), falls Yahoo einfache Abrufe drosselt
+    @Volatile private var cookie: String? = null
+    @Volatile private var crumb: String? = null
+
+    /** Zuletzt erfolgreiche Abrufvariante wird zuerst probiert. */
+    @Volatile var preferred = 0
+        private set
+    val strategyNames = listOf("query1 + Browser-Kennung", "query2 + App-Kennung", "query2 + Cookie/Crumb")
+
+    @Synchronized
+    private fun ensureCrumb() {
+        if (crumb != null) return
+        val r1 = Net.request("https://fc.yahoo.com", mapOf("User-Agent" to Net.BROWSER_UA), followRedirects = false)
+        val ck = r1.header("Set-Cookie").map { it.substringBefore(';') }.filter { it.contains('=') }.joinToString("; ")
+        if (ck.isBlank()) throw IOException("Yahoo: kein Cookie erhalten")
+        val r2 = Net.request("$Q1/v1/test/getcrumb", mapOf("User-Agent" to Net.BROWSER_UA, "Cookie" to ck))
+        val c = r2.body.trim()
+        if (r2.code !in 200..299 || c.isEmpty() || c.contains('<') || c.contains('{')) throw HttpException(r2.code, "Yahoo-Crumb: " + Net.message(r2.code))
+        cookie = ck; crumb = c
+    }
+
+    private fun attempt(strategy: Int, path: String): String = when (strategy) {
+        0 -> Net.get(Q1 + path, mapOf("User-Agent" to Net.BROWSER_UA, "Accept" to "application/json"))
+        1 -> Net.get(Q2 + path, mapOf("User-Agent" to Net.APP_UA, "Accept" to "application/json"))
+        else -> {
+            ensureCrumb()
+            val sep = if (path.contains('?')) "&" else "?"
+            try {
+                Net.get(Q2 + path + sep + "crumb=" + URLEncoder.encode(crumb, "UTF-8"),
+                    mapOf("User-Agent" to Net.BROWSER_UA, "Accept" to "application/json", "Cookie" to (cookie ?: "")))
+            } catch (e: HttpException) {
+                if (e.code == 401 || e.code == 403) { crumb = null; cookie = null }
+                throw e
+            }
+        }
+    }
+
+    private fun getWithFallback(path: String): String {
+        var last: Exception? = null
+        val order = (0 until 3).map { (preferred + it) % 3 }
+        for (st in order) {
+            try {
+                return attempt(st, path).also { preferred = st }
+            } catch (e: HttpException) {
+                if (e.code == 404) throw e
+                last = e
+            } catch (e: IOException) {
+                last = e
+            }
+        }
+        throw last ?: IOException("Yahoo nicht erreichbar")
     }
 
     internal fun JSONObject.str(key: String): String =

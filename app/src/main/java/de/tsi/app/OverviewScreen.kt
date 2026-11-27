@@ -70,7 +70,7 @@ fun OverviewScreen(vm: MainViewModel, onOpen: (String) -> Unit, modifier: Modifi
             }
             item {
                 Text(
-                    "Antippen für Details · gedrückt halten zum Entfernen\nDaten: Yahoo Finance, SEC EDGAR, FRED (teils verzögert) · keine Anlageberatung",
+                    "Antippen für Details · gedrückt halten zum Entfernen\nDaten: Yahoo Finance/Stooq, SEC EDGAR, CBOE, FRED (teils verzögert) · keine Anlageberatung",
                     style = MaterialTheme.typography.labelSmall, color = C.muted, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }

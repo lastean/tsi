@@ -36,7 +36,7 @@ fun MarketScreen(vm: MainViewModel, modifier: Modifier) {
         item { VixCard(m) }
         item { CurveCard(m) }
         item {
-            Text("Quellen: Yahoo Finance (Indizes), FRED / Federal Reserve Bank of St. Louis (VIX, Zinsstruktur).",
+            Text("Quellen: Yahoo Finance bzw. Stooq (Indizes), CBOE bzw. FRED (VIX), FRED / Federal Reserve Bank of St. Louis (Zinsstruktur).",
                 style = MaterialTheme.typography.labelSmall, color = C.muted)
         }
     }
@@ -103,7 +103,7 @@ private fun VixCard(m: MarketView) {
     SectionCard("VIX – Volatilitätsindex", "Erwartete Schwankung des S&P 500 (30 Tage)") {
         val v = m.vix
         if (v == null || v.size < 2) {
-            Text("Keine Daten. FRED ist ausgeschaltet oder nicht erreichbar.", style = MaterialTheme.typography.bodySmall, color = C.muted)
+            Text("Keine Daten: Makrodaten sind ausgeschaltet oder die Quelle ist nicht erreichbar.", style = MaterialTheme.typography.bodySmall, color = C.muted)
         } else {
         val now = m.vixNow
         val (label, col) = when {
@@ -131,7 +131,7 @@ private fun CurveCard(m: MarketView) {
     SectionCard("Zinsstruktur USA", "Rendite 10-jährige minus 2-jährige Staatsanleihen") {
         val c = m.curve
         if (c == null || c.size < 2) {
-            Text("Keine Daten. FRED ist ausgeschaltet oder nicht erreichbar.", style = MaterialTheme.typography.bodySmall, color = C.muted)
+            Text("Keine Daten: Makrodaten sind ausgeschaltet oder die Quelle ist nicht erreichbar.", style = MaterialTheme.typography.bodySmall, color = C.muted)
         } else {
         val now = m.curveNow
         val inverted = now < 0

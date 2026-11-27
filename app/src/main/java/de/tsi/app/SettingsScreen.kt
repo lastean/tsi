@@ -74,8 +74,8 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                 SwitchRow("SEC EDGAR (US-Fundamentaldaten)", "Qualität und Bewertung für US-Aktien", s.useSec) { v -> upd { it.copy(useSec = v) } }
                 ContactField(s.secContact, s.useSec) { c -> upd { it.copy(secContact = c) } }
                 Spacer(Modifier.height(4.dp))
-                SwitchRow("FRED (VIX und Zinsstruktur)", "Federal Reserve Bank of St. Louis", s.useFred) { v -> upd { it.copy(useFred = v) } }
-                Text("Kurse: Yahoo Finance (inoffizielle Schnittstelle, immer aktiv).", style = MaterialTheme.typography.labelSmall, color = C.muted)
+                SwitchRow("Makrodaten (VIX, Zinsstruktur)", "CBOE und FRED (Federal Reserve Bank of St. Louis)", s.useFred) { v -> upd { it.copy(useFred = v) } }
+                Text("Kurse: Yahoo Finance (inoffiziell), Ersatz: Stooq. VIX: CBOE, Ersatz: FRED.", style = MaterialTheme.typography.labelSmall, color = C.muted)
             }
         }
         item {
@@ -153,11 +153,11 @@ private fun ContactField(current: String, enabled: Boolean, onSave: (String) -> 
     Column(Modifier.padding(vertical = 4.dp)) {
         OutlinedTextField(
             value = text, onValueChange = { text = it }, enabled = enabled, singleLine = true,
-            label = { Text("Kontakt-E-Mail für die SEC (optional)") },
+            label = { Text("Kontakt-E-Mail für die SEC") },
             modifier = Modifier.fillMaxWidth(),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Die SEC verlangt einen Absender im Kopf der Anfrage. Die Adresse wird nur an sec.gov gesendet und nur gebraucht, falls die SEC Anfragen ablehnt.",
+            Text("Pflicht für SEC-Abrufe: Die SEC lehnt Anfragen ohne Kontaktadresse ab (HTTP 403). Die Adresse wird ausschließlich im Kopf der Anfrage an sec.gov gesendet und nur auf diesem Gerät gespeichert.",
                 style = MaterialTheme.typography.labelSmall, color = C.muted, modifier = Modifier.weight(1f))
             TextButton(onClick = { onSave(text.trim()) }, enabled = enabled && text.trim() != current) { Text("Speichern") }
         }

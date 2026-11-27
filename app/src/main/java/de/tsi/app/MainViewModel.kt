@@ -19,6 +19,8 @@ import de.tsi.app.core.MarketView
 import de.tsi.app.core.SearchHit
 import de.tsi.app.core.Settings
 import de.tsi.app.core.StockData
+import de.tsi.app.core.Macro
+import de.tsi.app.core.Prices
 import de.tsi.app.core.Yahoo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,18 +86,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val s = settings
             val notes = mutableListOf<String>()
             val list = watch
-            val range = "${s.historyYears}y"
-            val sem = Semaphore(6)
+            val years = s.historyYears
+            val sem = Semaphore(4)
             val benchSyms = (list.map { Benchmarks.forSymbol(it.symbol, s.benchmark) } + listOf("^GDAXI", "^GSPC")).distinct()
             val startDay = LocalDate.now().minusYears(s.historyYears.toLong()).minusMonths(2).toEpochDay()
 
             val stockJobs = list.map { w ->
-                async(Dispatchers.IO) { sem.withPermit { w to runCatching { Yahoo.chart(w.symbol, range) } } }
+                async(Dispatchers.IO) { sem.withPermit { w to runCatching { Prices.chart(w.symbol, years, w.name) } } }
             }
             val benchJobs = benchSyms.map { b ->
-                async(Dispatchers.IO) { sem.withPermit { b to runCatching { Yahoo.chart(b, range) } } }
+                async(Dispatchers.IO) { sem.withPermit { b to runCatching { Prices.chart(b, years, Benchmarks.name(b)) } } }
             }
-            val vixJob = if (s.useFred) async(Dispatchers.IO) { runCatching { Fred.fetch(Fred.VIX, startDay) } } else null
+            val vixJob = if (s.useFred) async(Dispatchers.IO) { runCatching { Macro.vix(startDay) } } else null
             val curveJob = if (s.useFred) async(Dispatchers.IO) { runCatching { Fred.fetch(Fred.CURVE, startDay) } } else null
 
             var stale = 0
@@ -114,7 +116,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 r.onSuccess { benches[b] = Bench(b, it.series) }
                     .onFailure { notes += "Index ${Benchmarks.name(b)}: ${friendly(it)}" }
             }
-            val vix = vixJob?.await()?.onFailure { notes += "FRED (VIX): ${friendly(it)}" }?.getOrNull()
+            val vix = vixJob?.await()?.onFailure { notes += "VIX: ${friendly(it)}" }?.getOrNull()
                 ?: if (s.useFred) ctx.vix else null
             val curve = curveJob?.await()?.onFailure { notes += "FRED (Zinskurve): ${friendly(it)}" }?.getOrNull()
                 ?: if (s.useFred) ctx.curve else null
@@ -122,7 +124,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             recomputeNow()
             lastUpdate = System.currentTimeMillis()
 
-            if (s.useSec) {
+            if (s.useSec && s.secContact.isBlank()) {
+                notes += "Qualität und Bewertung (US-Aktien) sind inaktiv: Die SEC verlangt eine Kontakt-E-Mail. Eintragen unter Stellschrauben → Datenquellen."
+            } else if (s.useSec) {
                 loadFundamentals(s, notes)
                 recomputeNow()
             }

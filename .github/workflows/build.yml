@@ -25,6 +25,7 @@ jobs:
         continue-on-error: true
         env:
           LIVE_TESTS: '1'
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
         run: |
           gradle :app:testDebugUnitTest --tests 'de.tsi.app.live.*' --rerun --no-daemon -q || true
           echo "===== LIVE-REPORT ====="
