@@ -36,7 +36,7 @@ fun MarketScreen(vm: MainViewModel, modifier: Modifier) {
         item { VixCard(m) }
         item { CurveCard(m) }
         item {
-            Text("Quellen: Yahoo Finance bzw. Stooq (Indizes); CBOE, ersatzweise FRED oder Yahoo (VIX); US-Finanzministerium, ersatzweise FRED oder Yahoo (Zinsstruktur).",
+            Text("Quellen: Yahoo Finance (Indizes); CBOE, ersatzweise FRED oder Yahoo (VIX); US-Finanzministerium, ersatzweise FRED oder Yahoo (Zinsstruktur).",
                 style = MaterialTheme.typography.labelSmall, color = C.muted)
         }
     }

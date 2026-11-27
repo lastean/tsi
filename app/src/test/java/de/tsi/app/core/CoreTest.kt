@@ -109,11 +109,7 @@ class CoreTest {
         assertEquals(1, Fred.parseCsv("DATE,T10Y2Y\n2024-01-02,-0.35\n").size)
     }
 
-    @Test fun stooqAndCboe() {
-        val st = Stooq.parseCsv("Date,Open,High,Low,Close,Volume\n2024-01-02,1,2,0.5,1.5,100\n2024-01-03,1,2,0.5,1.7,100\n")
-        assertEquals(2, st.size); assertEquals(1.7, st.last(), 1e-12)
-        assertEquals("sap.de", Stooq.map("SAP.DE")); assertEquals("aapl.us", Stooq.map("AAPL")); assertEquals("^dax", Stooq.map("^GDAXI"))
-        assertEquals(null, Stooq.map("MC.PA"))
+    @Test fun cboeCsv() {
         val cb = Cboe.parseCsv("DATE,OPEN,HIGH,LOW,CLOSE\n01/02/2024,13.2,14.2,13.0,13.2\n01/03/2024,13.5,14.5,13.1,14.0\n")
         assertEquals(2, cb.size); assertEquals(14.0, cb.last(), 1e-12)
     }

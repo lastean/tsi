@@ -75,7 +75,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
                 ContactField(s.secContact, s.useSec) { c -> upd { it.copy(secContact = c) } }
                 Spacer(Modifier.height(4.dp))
                 SwitchRow("Makrodaten (VIX, Zinsstruktur)", "CBOE, US-Finanzministerium, FRED, Yahoo", s.useFred) { v -> upd { it.copy(useFred = v) } }
-                Text("Kurse: Yahoo Finance (inoffizielle Schnittstelle), Ersatz: Stooq. Jede Quelle hat Ersatzwege, die automatisch greifen.", style = MaterialTheme.typography.labelSmall, color = C.muted)
+                Text("Kurse: Yahoo Finance (inoffizielle Schnittstelle, mehrere Abrufwege). VIX und Zinsstruktur haben Ersatzquellen, die automatisch greifen.", style = MaterialTheme.typography.labelSmall, color = C.muted)
             }
         }
         item {

@@ -15,7 +15,6 @@ import de.tsi.app.core.Prices
 import de.tsi.app.core.Sec
 import de.tsi.app.core.Settings
 import de.tsi.app.core.StockData
-import de.tsi.app.core.Stooq
 import de.tsi.app.core.Yahoo
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -54,12 +53,6 @@ class LiveSmokeTest {
                 p("     ${f?.let { "GP=${it.grossProfit} Assets=${it.assets} EPS=${it.eps} GP/A=${it.gpa} Stand=${it.asOf} ${it.currency}" } ?: "keine Daten"}")
             }
         }
-        p("--- Stooq (Rohantwort)")
-        step("Stooq roh aapl.us") {
-            val r = Net.request("https://stooq.com/q/d/l/?s=aapl.us&i=d", mapOf("User-Agent" to Net.APP_UA))
-            p("     HTTP ${r.code}: ${r.body.take(200).replace("\n", " | ")}")
-        }
-        step("Stooq AAPL") { Stooq.chart("AAPL", 1, "").series.size }
         p("--- VIX und Zinsstruktur")
         val start = LocalDate.now().minusYears(5).toEpochDay()
         step("CBOE VIX") { Cboe.vix(start).also { p("     ${it.size} Werte, letzter ${it.last()}") } }

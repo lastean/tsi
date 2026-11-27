@@ -22,14 +22,21 @@ Releases → „TSI Trends – neueste APK“ → `TSI-Trends.apk` (wird bei jed
 | Niedrige Volatilität | σ der log-Renditen (63 T., p. a.) | Ang et al. 2006; Frazzini & Pedersen 2014 | 0,5 |
 | Relative Stärke 6 M | r₁₂₆(Aktie) − r₁₂₆(Index) | Momentum-Literatur | 1 |
 | TSI | Blau 1991 (25/13) | – | 0,5 |
-| Qualität (nur US) | Bruttogewinn TTM / Bilanzsumme (SEC) | Novy-Marx 2013 | 1 |
-| Bewertung (nur US) | EPS TTM / Kurs (SEC) | Fama & French 1992 | 0,5 |
+| Qualität | Bruttogewinn TTM / Bilanzsumme (Yahoo, ersatzweise SEC) | Novy-Marx 2013 | 1 |
+| Bewertung | EPS TTM / Kurs (Yahoo, ersatzweise SEC) | Fama & French 1992 | 0,5 |
 
 Abbildung je Faktor: `s = tanh(richtung · (roh − zentrum) / skala)`; Score = `100 · Σ wᵢ mᵢ sᵢ / Σ wᵢ`.
 Marktfilter: Index unter SMA₂₀₀ oder VIX > Schwelle → Trendfaktoren × Dämpfung (Daniel & Moskowitz 2016; Barroso & Santa-Clara 2015).
 
 ## Datenquellen
-Yahoo Finance (inoffiziell, Kurse/Suche) · SEC EDGAR XBRL-API (US-Fundamentaldaten) · FRED (VIXCLS, T10Y2Y).
+| Daten | Primär | Ersatz | CI-Diagnose 27.11.2026 |
+|---|---|---|---|
+| Kurse, Suche | Yahoo Finance (App-Kennung) | weitere Yahoo-Abrufwege | ✅ |
+| Fundamentaldaten | Yahoo-Zeitreihen (alle Märkte) | SEC EDGAR (nur US, Kontakt-E-Mail nötig) | ✅ Yahoo · SEC ohne E-Mail 403 |
+| VIX | CBOE (VIX_History.csv) | FRED, Yahoo ^VIX | ✅ CBOE |
+| Zinsstruktur | US-Finanzministerium (10J−2J) | FRED, Yahoo (10J−3M) | ✅ Treasury · FRED Zeitüberschreitung |
+
+Stooq wurde entfernt (verlangt JavaScript-Browserprüfung).
 
 ## Tests
 `app/src/test/.../core/CoreTest.kt` prüft Indikatoren, Score, Parser und den Backtest an synthetischen Daten. Der Live-Test (`live/LiveSmokeTest.kt`) läuft nur in der CI (`LIVE_TESTS=1`) und protokolliert Abrufe gegen die echten Quellen.
