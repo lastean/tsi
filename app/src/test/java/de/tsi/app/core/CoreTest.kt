@@ -139,12 +139,13 @@ class CoreTest {
         val f = Fundamentals(1.0, 10.0, 6.0, "2026-09-30", epsAnnual = listOf(2.0, 4.0, 6.0))
         assertEquals(4.0, f.epsNorm, 1e-12)
         val tech = Profile("Technology", "Software")
-        val v = Value.compute(f, 100.0, tech, Settings())!!
+        val v = Value.compute(f, 100.0, tech, Settings(normalizeEps = true))!!
         assertTrue(v.normalized); assertEquals(0.04, v.earningsYield, 1e-12)
         assertEquals(0.04 - 1.0 / 25, v.raw, 1e-12)           // Tech-Richtwert KGV 25
         val plain = Value.compute(f, 100.0, tech, Settings(normalizeEps = false, sectorRelative = false))!!
         assertEquals(0.06 - 0.05, plain.raw, 1e-12)            // TTM-EPS gegen KGV 20
         assertTrue(Value.compute(f, 100.0, Profile("Real Estate", ""), Settings())!!.raw.isNaN())
+        assertEquals(0.06 - 1.0 / 25, Value.compute(f, 100.0, tech, Settings())!!.raw, 1e-12) // Standard: 12-Monats-Gewinn
         assertEquals(0.06 - 0.05, Value.compute(Fundamentals(1.0, 10.0, 6.0, "x"), 100.0, null, Settings())!!.raw, 1e-12)
         val back = Fundamentals.fromJson(f.toJson())
         assertEquals(listOf(2.0, 4.0, 6.0), back.epsAnnual)

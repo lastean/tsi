@@ -18,8 +18,12 @@ data class Settings(
     val useSec: Boolean = true,
     val secContact: String = "",
     val useFred: Boolean = true,
-    /** Bewertung mit Ø-Gewinn mehrerer Geschäftsjahre */
-    val normalizeEps: Boolean = true,
+    /**
+     * Bewertung mit Ø-Gewinn mehrerer Geschäftsjahre. Standard aus: Die Richtwert-KGVs beziehen sich auf
+     * aktuelle Gewinne; der Ø-Gewinn bläht das KGV bei Wachstum und Einmaleffekten auf (CI-Daten 11/2026:
+     * Apple 41 → 50, SAP 28 → 49). Sinnvoll vor allem für Zykliker.
+     */
+    val normalizeEps: Boolean = false,
     /** Bewertung relativ zum Branchen-Richtwert statt KGV 20 */
     val sectorRelative: Boolean = true,
     val newsOn: Boolean = true,

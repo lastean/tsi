@@ -23,7 +23,7 @@ Releases → „TSI Trends – neueste APK“ → `TSI-Trends.apk` (wird bei jed
 | Relative Stärke 6 M | r₁₂₆(Aktie) − r₁₂₆(Index) | Momentum-Literatur | 1 |
 | TSI | Blau 1991 (25/13) | – | 0,5 |
 | Qualität | Bruttogewinn TTM / Bilanzsumme (Yahoo, ersatzweise SEC) | Novy-Marx 2013 | 1 |
-| Bewertung | EPS TTM / Kurs (Yahoo, ersatzweise SEC) | Fama & French 1992 | 0,5 |
+| Bewertung | EPS/Kurs minus 1/Branchen-Richtwert-KGV (optional Ø-EPS bis 4 J.) | Basu 1977; Fama & French 1992 | 0,5 |
 
 Abbildung je Faktor: `s = tanh(richtung · (roh − zentrum) / skala)`; Score = `100 · Σ wᵢ mᵢ sᵢ / Σ wᵢ`.
 Marktfilter: Index unter SMA₂₀₀ oder VIX > Schwelle → Trendfaktoren × Dämpfung (Daniel & Moskowitz 2016; Barroso & Santa-Clara 2015).
@@ -37,6 +37,9 @@ Marktfilter: Index unter SMA₂₀₀ oder VIX > Schwelle → Trendfaktoren × D
 | Zinsstruktur | US-Finanzministerium (10J−2J) | FRED, Yahoo (10J−3M) | ✅ Treasury · FRED Zeitüberschreitung |
 
 Stooq wurde entfernt (verlangt JavaScript-Browserprüfung).
+
+Ab 1.2 zusätzlich: Branche (Yahoo-Suche ✅), Schlagzeilen (Google News RSS ✅, Yahoo ✅), Dividenden und Eckdaten (Yahoo ✅),
+Termine (Yahoo calendarEvents: in der CI ❌ HTTP 401/429 → geschätztes Zeitfenster aus dem Quartalsrhythmus).
 
 ## Tests
 `app/src/test/.../core/CoreTest.kt` prüft Indikatoren, Score, Parser und den Backtest an synthetischen Daten. Der Live-Test (`live/LiveSmokeTest.kt`) läuft nur in der CI (`LIVE_TESTS=1`) und protokolliert Abrufe gegen die echten Quellen.

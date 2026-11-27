@@ -36,7 +36,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
         }
         item {
             SectionCard("Bewertung (KGV)", "Wie der Faktor „Bewertung“ rechnet") {
-                SwitchRow("Gewinn normalisieren", "Ø Gewinn je Aktie der letzten bis zu 4 Geschäftsjahre statt nur 12 Monate; entschärft Zyklik-Fallen",
+                SwitchRow("Gewinn normalisieren (für Zykliker)", "Ø Gewinn der letzten bis zu 4 Geschäftsjahre statt 12 Monate. Entschärft Zyklik-Fallen, lässt aber Wachstumswerte und Firmen mit Einmaleffekten teurer erscheinen.",
                     s.normalizeEps) { v -> upd { it.copy(normalizeEps = v) } }
                 SwitchRow("Mit Branche vergleichen", "KGV gegen Branchen-Richtwert statt pauschal gegen KGV 20",
                     s.sectorRelative) { v -> upd { it.copy(sectorRelative = v) } }
