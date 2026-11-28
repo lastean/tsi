@@ -42,6 +42,14 @@ jobs:
           echo "== ELF-Ausrichtung (LOAD-Segmente, 0x4000 = 16 KB) =="
           rm -rf so && mkdir so && (cd so && unzip -o -q "../$APK" 'lib/*' || true)
           for f in $(find so -name '*.so'); do echo "$f"; readelf -lW "$f" | grep LOAD | awk '{print "   align", $NF}'; done
+      - name: APK prüfen (Signatur, Paketdaten)
+        continue-on-error: true
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=app/build/outputs/apk/release/app-release.apk
+          echo "== apksigner =="; "$BT/apksigner" verify --verbose "$APK" | grep -E "Verifies|scheme|Number of signers" || true
+          echo "== Paketdaten =="; "$BT/aapt2" dump badging "$APK" | grep -E "^package|sdkVersion|targetSdkVersion|native-code" || true
+          echo "== Prüfsumme =="; sha256sum "$APK"
       - name: APK umbenennen
         run: cp app/build/outputs/apk/release/app-release.apk TSI-Trends.apk
       - uses: actions/upload-artifact@v4
@@ -57,7 +65,18 @@ jobs:
           gh release create apk-latest TSI-Trends.apk \
             --target "${{ github.sha }}" \
             --title "TSI Trends – neueste APK" \
-            --notes "Automatisch gebaut aus ${{ github.ref_name }} (${{ github.sha }}). APK auf dem Android-Gerät herunterladen und installieren (Installation aus unbekannten Quellen erlauben)."
+            --notes "Automatisch gebaut aus ${{ github.ref_name }} (${{ github.sha }}). APK auf dem Android-Gerät herunterladen und installieren (Installation aus unbekannten Quellen erlauben). Hinweis: Das Repository ist privat – im Handy-Browser vorher bei GitHub anmelden, sonst wird statt der APK eine Fehlerseite geladen. Die Datei muss etwa 6–7 MB groß sein."
+      - name: Veröffentlichte APK herunterladen und vergleichen
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf dl && mkdir dl
+          gh release download apk-latest --pattern TSI-Trends.apk --dir dl --repo "${{ github.repository }}"
+          ls -l dl/TSI-Trends.apk TSI-Trends.apk
+          sha256sum dl/TSI-Trends.apk TSI-Trends.apk
+          echo "== Ohne Anmeldung (wie ein nicht eingeloggter Handy-Browser) =="
+          curl -s -o /dev/null -w "HTTP %{http_code}, %{size_download} Bytes\n" -L "https://github.com/${{ github.repository }}/releases/download/apk-latest/TSI-Trends.apk"
 
   smoke:
     name: Emulator API ${{ matrix.api }} (${{ matrix.target }})
@@ -77,9 +96,10 @@ jobs:
             target: google_apis
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: TSI-Trends-apk
+      - name: APK aus dem Release laden
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download apk-latest --pattern TSI-Trends.apk --repo "${{ github.repository }}"
       - name: KVM für den Emulator freischalten
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
