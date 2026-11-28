@@ -185,6 +185,7 @@ private fun ApiKeyField(vm: MainViewModel) {
     var scanned by remember { mutableStateOf<String?>(null) }
     var qrKey by remember { mutableStateOf<String?>(null) }
     var msg by remember { mutableStateOf<String?>(null) }
+    var showIphoneGuide by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val hint = vm.apiKeyHint
     Column(Modifier.padding(vertical = 4.dp)) {
@@ -198,6 +199,10 @@ private fun ApiKeyField(vm: MainViewModel) {
                 if (k == null) msg = "Im QR-Code wurde kein gültiger Anthropic-Schlüssel (sk-ant-…) gefunden." else scanned = k
             }, { msg = it })
         }, modifier = Modifier.fillMaxWidth()) { Text("QR-Code scannen") }
+        TextButton(onClick = { showIphoneGuide = !showIphoneGuide }) {
+            Text(if (showIphoneGuide) "Anleitung ausblenden" else "Anleitung: QR-Code sicher auf dem iPhone erstellen")
+        }
+        if (showIphoneGuide) IphoneGuide()
         if (hint != null) {
             OutlinedButton(onClick = {
                 msg = null
@@ -221,8 +226,8 @@ private fun ApiKeyField(vm: MainViewModel) {
         msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = C.warn) }
         Text("Einen Schlüssel erstellst du unter console.anthropic.com. Er wird im Android-Keystore verschlüsselt und nur an api.anthropic.com gesendet.",
             style = MaterialTheme.typography.labelSmall, color = C.muted)
-        Text("QR-Code am PC erzeugen nur offline, z. B. mit „qrencode -t ansiutf8 'sk-ant-…'“ (Linux/macOS) oder der Python-Bibliothek „qrcode“. " +
-            "Keine Online-QR-Generatoren verwenden: Sie bekämen deinen Schlüssel zu sehen.",
+        Text("QR-Code am PC nur offline erzeugen, z. B. „qrencode -t ansiutf8 'sk-ant-…'“ (Linux/macOS). " +
+            "Keine Online-QR-Generatoren oder QR-Apps verwenden: Sie bekämen deinen Schlüssel zu sehen.",
             style = MaterialTheme.typography.labelSmall, color = C.muted)
     }
     scanned?.let { k ->
@@ -236,6 +241,24 @@ private fun ApiKeyField(vm: MainViewModel) {
         )
     }
     qrKey?.let { KeyQrDialog(it) { qrKey = null } }
+}
+
+/** Offline-Erstellung des QR-Codes mit der Apple-App „Kurzbefehle“ (Schlüssel wird nicht im Kurzbefehl gespeichert). */
+@Composable
+private fun IphoneGuide() {
+    Card(colors = CardDefaults.cardColors(containerColor = C.cardHi), modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Einmalig: Kurzbefehl anlegen", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Text("1. App „Kurzbefehle“ öffnen → ＋\n2. Aktion „Zwischenablage abrufen“ hinzufügen\n3. Aktion „QR-Code generieren“ hinzufügen\n4. Aktion „Schnellansicht“ hinzufügen\n5. Namen vergeben, z. B. „Schlüssel-QR“ → Fertig",
+                style = MaterialTheme.typography.bodySmall)
+            Text("Übertragen", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Text("1. Schlüssel auf console.anthropic.com anlegen und „Copy“ tippen\n2. Kurzbefehl starten, „Einfügen erlauben“\n3. Hier auf „QR-Code scannen“ tippen und das iPhone scannen\n4. Schnellansicht schließen und auf dem iPhone ein harmloses Wort kopieren, damit der Schlüssel aus der Zwischenablage verschwindet",
+                style = MaterialTheme.typography.bodySmall)
+            Text("Sicherheit: Der Schlüssel wird nicht im Kurzbefehl gespeichert und nicht über das Internet verarbeitet. " +
+                "Kein Bildschirmfoto machen (Fotos/iCloud). Ist ein Mac mit derselben Apple-ID in der Nähe, kann die universelle Zwischenablage den Schlüssel kurz dorthin übertragen.",
+                style = MaterialTheme.typography.labelSmall, color = C.muted)
+        }
+    }
 }
 
 @Composable

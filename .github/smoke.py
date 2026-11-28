@@ -125,14 +125,22 @@ if alive():
         n = scroll_find(r"Als QR-Code für ein weiteres Gerät anzeigen", swipes=3)
         if tap(n, r"Als QR-Code für ein weiteres Gerät anzeigen"):
             time.sleep(3)
-            print("   QR-ANZEIGE:", [t for t, _ in dump() if "Bildschirmsperre" in t or "Mit dem neuen Gerät" in t or "entsperren" in t] or "(nichts)")
-            adb("shell", "input", "keyevent", "4"); time.sleep(1)
-        n = scroll_find(r"^QR-Code scannen$", swipes=3)
+            qr = [t for t, _ in dump() if "Bildschirmsperre" in t or "Mit dem neuen Gerät" in t or "entsperren" in t]
+            print("   QR-ANZEIGE:", qr or "(nichts)")
+            if any("Bildschirmsperre" not in t for t in qr):  # nur ein offener Dialog wird mit „Zurück“ geschlossen
+                adb("shell", "input", "keyevent", "4"); time.sleep(1)
+        n = dump()
+        if tap(n, r"Anleitung: QR-Code sicher auf dem iPhone"):
+            time.sleep(1)
+            print("   IPHONE-ANLEITUNG:", [t[:60] for t, _ in dump() if "Kurzbefehl" in t][:2] or "(nicht sichtbar)")
+        n = dump()
         if tap(n, r"^QR-Code scannen$"):
-            time.sleep(8)
+            time.sleep(10)
             texts = [t for t, _ in dump()]
-            print("   SCANNER:", texts[:12], "· App aktiv:", alive())
-            adb("shell", "input", "keyevent", "4"); time.sleep(2)
+            print("   SCANNER:", texts[:10], "· App aktiv:", alive())
+            print("   SCANNER-Meldung:", [t for t in texts if "Scanner" in t or "gültig" in t] or "(keine)")
+            if not any(re.search(r"^Stellschrauben$", t) for t in texts):
+                adb("shell", "input", "keyevent", "4"); time.sleep(2)  # Scanner-Ansicht schließen
     n = dump()
     tap(n, r"^Übersicht$"); time.sleep(2)
     n = scroll_find(r"^SAP SE$")
