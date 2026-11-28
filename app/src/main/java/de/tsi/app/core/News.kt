@@ -10,9 +10,11 @@ data class NewsItem(val title: String, val publisher: String, val link: String, 
 object GoogleNews {
     private val itemRe = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
 
-    fun search(query: String): List<NewsItem> {
+    const val LOCALE_DE = "hl=de&gl=DE&ceid=DE:de"
+
+    fun search(query: String, locale: String = LOCALE_DE): List<NewsItem> {
         val q = URLEncoder.encode(query, "UTF-8")
-        val body = Net.get("https://news.google.com/rss/search?q=$q&hl=de&gl=DE&ceid=DE:de",
+        val body = Net.get("https://news.google.com/rss/search?q=$q&$locale",
             mapOf("User-Agent" to Net.APP_UA, "Accept" to "application/rss+xml,application/xml,*/*"))
         return parseRss(body)
     }

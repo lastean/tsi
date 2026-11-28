@@ -1,4 +1,5 @@
 """Smoke-Test im Android-Emulator: App starten, durch alle Bereiche tippen, Abstürze protokollieren."""
+import base64
 import re
 import subprocess
 import sys
@@ -91,6 +92,18 @@ def scroll_find(pattern, swipes=10):
     return dump()
 
 
+def shot(name):
+    """Bildschirmfoto als Base64 ins Protokoll (zum Prüfen des Layouts ohne Artefakt-Upload)."""
+    try:
+        data = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+    except Exception as e:  # noqa: BLE001
+        print("   Screenshot-Fehler:", e); return
+    b64 = base64.b64encode(data).decode()
+    print(f"=====SHOT {name} {len(data)} Bytes")
+    for i in range(0, len(b64), 3000):
+        print(f"SHOT|{name}|{i // 3000:03d}|{b64[i:i + 3000]}")
+
+
 def crashes():
     print("\n===== ABSTURZ-PUFFER (logcat -b crash) =====")
     print(adb("logcat", "-d", "-b", "crash")[-8000:] or "(leer)")
@@ -118,6 +131,32 @@ if alive():
     n = show("Zurück in der Übersicht", limit=10)
     tap(n, r"^Markt$"); time.sleep(4); n = show("Markt", limit=40)
     tap(n, r"^Backtest$"); time.sleep(5); n = show("Backtest", limit=40)
+
+    # Top Potential: Nebenwerte laden (Deutschland, dann USA), Filter umschalten, Karte aufklappen
+    tap(n, r"^Top Potential$"); time.sleep(25)
+    n = show("Top Potential · Deutschland · kurzfristig", limit=60)
+    print("   TP-STATUS:", [t[:120] for t, _ in n if re.search(r"bewertet|Rückblick|Berichte:|⚠|Lade Kurse", t)][:6])
+    shot("tp_de_kurz")
+    tap(n, r"^1$"); time.sleep(2)
+    n = scroll_find(r"Zur Watchlist hinzufügen|Analyse öffnen", swipes=3)
+    print("   TP-KARTE:", [t[:80] for t, _ in n if re.search(r"Faktoren|Watchlist|Berichte \(", t)][:6])
+    shot("tp_de_karte")
+    for _ in range(6):  # zurück nach oben
+        w, h = screen(); adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.3)), str(w // 2), str(int(h * 0.8)), "250"); time.sleep(0.6)
+    n = dump()
+    tap(n, r"^Langfristig"); time.sleep(20)
+    n = show("Top Potential · langfristig", limit=40)
+    print("   TP-LANG:", [t[:100] for t, _ in n if re.search(r"Vorauswahl|Fundamentaldaten|KGV|nur Kursdaten", t)][:6])
+    tap(n, r"^Nach Berichten"); time.sleep(3)
+    n = show("Top Potential · nach Berichten", limit=40)
+    tap(n, r"^Nach Score$"); time.sleep(1)
+    tap(dump(), r"^USA$"); time.sleep(40)
+    n = show("Top Potential · USA", limit=40)
+    print("   TP-USA:", [t[:120] for t, _ in n if re.search(r"bewertet|Rückblick|Berichte:|⚠|Lade Kurse", t)][:6])
+    shot("tp_usa")
+    tap(n, r"^Kurzfristig"); time.sleep(1)
+    tap(dump(), r"^Deutschland$"); time.sleep(2)
+    n = dump()
 
     # KI-News-Radar mit absichtlich ungültigem Schlüssel: prüft SDK + R8 auf Android, Anthropic antwortet 401 (kostenlos)
     tap(n, r"^Stellschrauben$"); time.sleep(3)

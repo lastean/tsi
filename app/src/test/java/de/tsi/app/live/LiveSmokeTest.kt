@@ -153,6 +153,33 @@ class LiveSmokeTest {
             p("     Aktien=${r.stocks} Perioden=${r.periods} Beob=${r.obs} IC=${"%.3f".format(r.meanIc)} t=${"%.2f".format(r.icT)} " +
                 "Treffer=${"%.3f".format(r.hitRate)} (n=${r.hitN}) Spread=${"%.4f".format(r.spreadMean)} TSI-IC=${"%.3f".format(r.tsiMeanIc)}")
         }
+        p("--- Neu in 1.6: Top Potential (Spark-Kursabruf, Berichte)")
+        for (region in de.tsi.app.core.Region.entries) {
+            val syms = de.tsi.app.core.Universe.of(region).map { it.symbol } + de.tsi.app.core.Universe.benches(region)
+            val data = HashMap<String, de.tsi.app.core.Series>()
+            var fails = 0
+            val t0 = System.currentTimeMillis()
+            for (ch in syms.chunked(de.tsi.app.core.Spark.MAX_SYMBOLS)) {
+                try { data.putAll(de.tsi.app.core.Spark.fetch(ch, "2y")) } catch (e: Exception) { fails++; if (fails <= 2) p("     Spark-Fehler: ${e.message}") }
+            }
+            p("     ${region.label}: ${data.size}/${syms.size} Reihen in ${System.currentTimeMillis() - t0} ms, $fails fehlgeschlagene Anfragen")
+            step("Top Potential ${region.label}") {
+                val scan = de.tsi.app.core.Discovery.evaluate(region, data, s)
+                p("     Kandidaten ${scan.candidates.size}, übersprungen ${scan.skipped}, ausgeblendet (Kurs unbewegt) ${scan.candidates.count { it.pinned }}")
+                scan.lookback.forEach { (h, lb) -> p("     Rückblick ${h.label}: ${lb?.let { "n=${it.periods} IC=${"%.3f".format(it.meanIc)} t=${"%.2f".format(it.t)} → ${it.verdict}" }}") }
+                de.tsi.app.core.Horizon.entries.forEach { h ->
+                    val top = scan.candidates.filter { !it.pinned }.map { it to de.tsi.app.core.Discovery.score(it, h, s, de.tsi.app.core.Discovery.stressFor(scan, it.entry, s, Double.NaN)).score }
+                        .filter { !it.second.isNaN() }.sortedByDescending { it.second }.take(5)
+                    p("     Top 5 ${h.label}: " + top.joinToString { "${it.first.symbol} ${"%.0f".format(it.second)}" })
+                }
+            }
+            step("Berichte ${region.label}") {
+                val items = de.tsi.app.core.Reports.fetch(region)
+                val m = de.tsi.app.core.Reports.assign(items, de.tsi.app.core.Universe.of(region))
+                p("     ${items.size} Schlagzeilen, ${m.size} Aktien zugeordnet; meistgenannt: " +
+                    m.entries.sortedByDescending { it.value.count }.take(5).joinToString { "${it.key} ${it.value.count}" })
+            }
+        }
         runCatching { File("build/live-report.txt").apply { parentFile?.mkdirs() }.writeText(log.toString()) }
     }
 }

@@ -3,7 +3,11 @@ package de.tsi.app
 import android.content.Context
 import de.tsi.app.core.EventCalendar
 import de.tsi.app.core.Fundamentals
+import de.tsi.app.core.NewsItem
 import de.tsi.app.core.NewsRadar
+import de.tsi.app.core.Region
+import de.tsi.app.core.Reports
+import de.tsi.app.core.ScanResult
 import de.tsi.app.core.Profile
 import de.tsi.app.core.Sec
 import de.tsi.app.core.Settings
@@ -64,6 +68,27 @@ class Cache(context: Context) {
     }
 
     fun radarPut(symbol: String, r: NewsRadar.Result) = prefs.edit().putString("r_$symbol", r.toJson().toString()).apply()
+
+    // ---- Top Potential (Dateien, da mehrere Hundert Aktien)
+
+    fun scanGet(r: Region): ScanResult? = runCatching {
+        File(dir, "pot1_${r.key}.json").takeIf { it.exists() }?.readText()?.let { ScanResult.fromJson(JSONObject(it)) }
+    }.getOrNull()
+
+    fun scanPut(s: ScanResult) {
+        runCatching { File(dir, "pot1_${s.region.key}.json").writeText(s.toJson().toString()) }
+    }
+
+    fun reportsGet(r: Region): Pair<Long, List<NewsItem>>? = runCatching {
+        File(dir, "rep1_${r.key}.json").takeIf { it.exists() }?.readText()?.let {
+            val o = JSONObject(it)
+            o.getLong("at") to Reports.fromJson(o.getJSONArray("items"))
+        }
+    }.getOrNull()
+
+    fun reportsPut(r: Region, at: Long, items: List<NewsItem>) {
+        runCatching { File(dir, "rep1_${r.key}.json").writeText(JSONObject().put("at", at).put("items", Reports.toJson(items)).toString()) }
+    }
 
     fun clearFundamentals() {
         val e = prefs.edit()

@@ -66,7 +66,7 @@ jobs:
           gh release create apk-latest TSI-Trends.apk \
             --target "${{ github.sha }}" \
             --title "TSI Trends – neueste APK" \
-            --notes "Automatisch gebaut aus ${{ github.ref_name }} (${{ github.sha }}). APK auf dem Android-Gerät herunterladen und installieren (Installation aus unbekannten Quellen erlauben). Hinweis: Das Repository ist privat – im Handy-Browser vorher bei GitHub anmelden, sonst wird statt der APK eine Fehlerseite geladen. Die Datei muss etwa 6–7 MB groß sein."
+            --notes "Automatisch gebaut aus ${{ github.ref_name }} (${{ github.sha }}). APK auf dem Android-Gerät herunterladen und installieren (Installation aus unbekannten Quellen erlauben). Hinweis: Das Repository ist privat – im Handy-Browser vorher bei GitHub anmelden, sonst wird statt der APK eine Fehlerseite geladen. Die Datei ist etwa 4 MB groß (weniger als 100 KB bedeutet: Fehlerseite statt APK)."
       - name: Veröffentlichte APK herunterladen und vergleichen
         continue-on-error: true
         env:

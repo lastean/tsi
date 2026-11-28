@@ -92,6 +92,9 @@ object Benchmarks {
         "^SSMI" to "SMI",
         "^N225" to "Nikkei 225",
         "^HSI" to "Hang Seng",
+        "^MDAXI" to "MDAX",
+        "^SDAXI" to "SDAX",
+        "^SP600" to "S&P SmallCap 600",
     )
 
     /** Auswahl in den Einstellungen. */
@@ -101,6 +104,8 @@ object Benchmarks {
 
     fun forSymbol(symbol: String, setting: String): String {
         if (setting != AUTO) return setting
+        // Nebenwerte aus dem Top-Potential-Universum mit ihrem eigenen Index vergleichen (größengerechter Maßstab)
+        Universe.find(symbol)?.let { return it.bench }
         val s = symbol.uppercase()
         val suffix = s.substringAfterLast('.', "")
         return when (suffix) {

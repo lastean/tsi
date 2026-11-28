@@ -28,6 +28,18 @@ import de.tsi.app.core.Macro
 import de.tsi.app.core.Prices
 import de.tsi.app.core.Sec
 import de.tsi.app.core.Yahoo
+import de.tsi.app.core.Candidate
+import de.tsi.app.core.Discovery
+import de.tsi.app.core.Horizon
+import de.tsi.app.core.Mentions
+import de.tsi.app.core.Region
+import de.tsi.app.core.Reports
+import de.tsi.app.core.ScanResult
+import de.tsi.app.core.ScoreResult
+import de.tsi.app.core.Series
+import de.tsi.app.core.Spark
+import de.tsi.app.core.UEntry
+import de.tsi.app.core.Universe
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,6 +65,27 @@ data class RadarState(
     val loading: Boolean = false,
     val result: NewsRadar.Result? = null,
     val error: String? = null,
+)
+
+data class ReportsState(
+    val loading: Boolean = false,
+    val mentions: Map<String, Mentions> = emptyMap(),
+    val headlines: Int = 0,
+    val fetchedAt: Long = 0L,
+    val error: String? = null,
+)
+
+enum class PotSort(val label: String) { SCORE("Nach Score"), REPORTS("Nach Berichten") }
+
+/** Eine Zeile der Top-Potential-Liste. */
+class PotRow(val c: Candidate, val e: UEntry, val r: ScoreResult, val m: Mentions?, val inWatch: Boolean)
+
+class PotView(
+    val rows: List<PotRow>,
+    /** ausgeblendet, weil Kurs fast unbewegt (vermutlich Übernahmeangebot) */
+    val pinned: List<PotRow>,
+    /** nur langfristig: Anzahl Zeilen mit Fundamentaldaten am Listenanfang */
+    val withFundamentals: Int,
 )
 
 data class Entry(
@@ -105,6 +138,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var recomputeJob: Job? = null
     private var backtestJob: Job? = null
     private var searchJob: Job? = null
+
+    // ------------------------------------------------------------ Top Potential (Zustand)
+    var potRegion by mutableStateOf(Region.DE); private set
+    var potHorizon by mutableStateOf(Horizon.SHORT); private set
+    /** MDAX/SDAX bzw. null = alle */
+    var potSegment by mutableStateOf<String?>(null); private set
+    var potSort by mutableStateOf(PotSort.SCORE); private set
+    var scans by mutableStateOf<Map<Region, ScanResult>>(emptyMap()); private set
+    /** Fortschritt des Kursabrufs (erledigte, gesamte Anfragen) je Region */
+    var scanProgress by mutableStateOf<Map<Region, Pair<Int, Int>>>(emptyMap()); private set
+    var scanErrors by mutableStateOf<Map<Region, String>>(emptyMap()); private set
+    var reportStates by mutableStateOf<Map<Region, ReportsState>>(emptyMap()); private set
+    var enriching by mutableStateOf<Region?>(null); private set
+    var potNote by mutableStateOf<String?>(null); private set
+    private val scanJobs = HashMap<Region, Job>()
+    private val reportJobs = HashMap<Region, Job>()
+    private val enrichedAt = HashMap<Region, Long>()
 
     /** Fehler in Hintergrundaufgaben dürfen die App nicht beenden: als Hinweis anzeigen. */
     private val errorHandler = CoroutineExceptionHandler { _, e ->
@@ -458,6 +508,168 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun Settings.model() = radarModel
+
+    // ------------------------------------------------------------ Top Potential
+
+    /** Beim Öffnen des Reiters: Zwischenspeicher nutzen (Kurse 12 h, Berichte 3 h), sonst laden. */
+    fun openPotential() {
+        scan(potRegion, force = false)
+        loadReports(potRegion, force = false)
+    }
+
+    fun selectPotRegion(r: Region) {
+        if (r == potRegion) return
+        potRegion = r
+        potSegment = null
+        openPotential()
+    }
+
+    fun selectPotHorizon(h: Horizon) {
+        potHorizon = h
+        if (h == Horizon.LONG) enrich(potRegion)
+    }
+
+    fun selectPotSegment(seg: String?) { potSegment = seg }
+    fun selectPotSort(sort: PotSort) { potSort = sort }
+
+    fun refreshPotential() {
+        scan(potRegion, force = true)
+        loadReports(potRegion, force = true)
+    }
+
+    private fun scan(r: Region, force: Boolean) {
+        if (scanJobs[r]?.isActive == true) return
+        val now = System.currentTimeMillis() / 1000
+        if (!force) {
+            val have = scans[r] ?: cache.scanGet(r)?.also { scans = scans + (r to it) }
+            if (have != null && now - have.createdAt < 12 * 3600) {
+                if (potHorizon == Horizon.LONG) enrich(r)
+                return
+            }
+        }
+        val s = settings
+        scanJobs[r] = viewModelScope.launch(errorHandler) {
+            scanErrors = scanErrors - r
+            val syms = Universe.of(r).map { it.symbol } + Universe.benches(r)
+            val chunks = syms.chunked(Spark.MAX_SYMBOLS)
+            scanProgress = scanProgress + (r to (0 to chunks.size))
+            val sem = Semaphore(3)
+            var done = 0
+            var failed = 0
+            var lastErr: Throwable? = null
+            val data = HashMap<String, Series>()
+            chunks.map { ch ->
+                async(Dispatchers.IO) {
+                    sem.withPermit {
+                        val res = runCatching { Spark.fetch(ch, "2y") }
+                        withContext(Dispatchers.Main) {
+                            res.onSuccess { data.putAll(it) }.onFailure { failed++; lastErr = it }
+                            done++
+                            scanProgress = scanProgress + (r to (done to chunks.size))
+                        }
+                    }
+                }
+            }.awaitAll()
+            scanProgress = scanProgress - r
+            if (data.size < 20) {
+                scanErrors = scanErrors + (r to "Kurse nicht abrufbar: " + (lastErr?.let { friendly(it) } ?: "keine Daten"))
+                return@launch
+            }
+            val result = withContext(Dispatchers.Default) { Discovery.evaluate(r, data, s) }
+            enrichedAt.remove(r)
+            scans = scans + (r to result)
+            withContext(Dispatchers.IO) { cache.scanPut(result) }
+            if (failed > 0) potNote = "$failed von ${chunks.size} Kursabfragen fehlgeschlagen; die Liste ist unvollständig."
+            else potNote = null
+            if (potHorizon == Horizon.LONG) enrich(r)
+        }
+    }
+
+    /** Fundamentaldaten für die Vorauswahl des langfristigen Profils (30 Werte, zwischengespeichert). */
+    private fun enrich(r: Region) {
+        val scan = scans[r] ?: return
+        if (!settings.useSec || enriching != null || enrichedAt[r] == scan.createdAt) return
+        val s = settings
+        val vix = market?.vixNow ?: Double.NaN
+        val pre = Discovery.prescreen(scan, s, vix, 30)
+        enrichedAt[r] = scan.createdAt
+        if (pre.isEmpty()) return
+        enriching = r
+        viewModelScope.launch(errorHandler) {
+            val got: Map<String, Result<Fundamentals?>> = withContext(Dispatchers.IO) {
+                val sem = Semaphore(3)
+                pre.map { c ->
+                    async { sem.withPermit { c.symbol to runCatching { cache.fundamentals(c.symbol) { Yahoo.fundamentals(c.symbol, r.currency) } } } }
+                }.awaitAll().toMap()
+            }
+            val cur = scans[r]
+            if (cur != null && cur.createdAt == scan.createdAt) {
+                val upd = cur.withCandidates(cur.candidates.map { c ->
+                    val res = got[c.symbol]
+                    if (res != null && res.isSuccess) c.withFundamentals(res.getOrNull(), s) else c
+                })
+                scans = scans + (r to upd)
+                withContext(Dispatchers.IO) { cache.scanPut(upd) }
+                val miss = got.values.count { it.isFailure }
+                if (miss > 0) potNote = "Fundamentaldaten für $miss von ${got.size} Werten nicht abrufbar."
+            }
+            enriching = null
+        }
+    }
+
+    private fun loadReports(r: Region, force: Boolean) {
+        if (reportJobs[r]?.isActive == true) return
+        val now = System.currentTimeMillis() / 1000
+        val entries = Universe.of(r)
+        if (!force) {
+            reportStates[r]?.let { if (it.error == null && now - it.fetchedAt < 3 * 3600) return }
+            cache.reportsGet(r)?.let { (at, items) ->
+                if (now - at < 3 * 3600) {
+                    val m = Reports.assign(items, entries, now)
+                    reportStates = reportStates + (r to ReportsState(mentions = m, headlines = items.size, fetchedAt = at))
+                    return
+                }
+            }
+        }
+        val prev = reportStates[r]
+        reportStates = reportStates + (r to (prev ?: ReportsState()).copy(loading = true, error = null))
+        reportJobs[r] = viewModelScope.launch(errorHandler) {
+            val res = withContext(Dispatchers.IO) { runCatching { Reports.fetch(r) } }
+            res.onSuccess { items ->
+                val at = System.currentTimeMillis() / 1000
+                val m = withContext(Dispatchers.Default) { Reports.assign(items, entries, at) }
+                withContext(Dispatchers.IO) { cache.reportsPut(r, at, items) }
+                reportStates = reportStates + (r to ReportsState(mentions = m, headlines = items.size, fetchedAt = at))
+            }.onFailure { e ->
+                reportStates = reportStates + (r to (prev ?: ReportsState()).copy(loading = false, error = friendly(e)))
+            }
+        }
+    }
+
+    /** Rangliste für die aktuelle Auswahl (Region, Horizont, Segment, Sortierung). */
+    fun potentialView(): PotView? {
+        val scan = scans[potRegion] ?: return null
+        val s = settings
+        val vix = market?.vixNow ?: Double.NaN
+        val ments = reportStates[potRegion]?.mentions ?: emptyMap()
+        val h = potHorizon
+        val all = scan.candidates.mapNotNull { c ->
+            val e = c.entry ?: return@mapNotNull null
+            if (potSegment != null && e.index != potSegment) return@mapNotNull null
+            PotRow(c, e, Discovery.score(c, h, s, Discovery.stressFor(scan, e, s, vix)), ments[c.symbol], contains(c.symbol))
+        }
+        val (pinned, rest) = all.partition { it.c.pinned }
+        val byScore = compareByDescending<PotRow> { if (it.r.score.isNaN()) Double.NEGATIVE_INFINITY else it.r.score }
+        val rows = when (potSort) {
+            PotSort.REPORTS -> rest.filter { (it.m?.count ?: 0) > 0 }
+                .sortedWith(compareByDescending<PotRow> { it.m?.count ?: 0 }.thenByDescending { it.m?.analyst ?: 0 }.then(byScore))
+            PotSort.SCORE -> if (h == Horizon.LONG) {
+                rest.sortedWith(compareByDescending<PotRow> { it.c.fundamentals && it.c.hasFundamentals }.then(byScore))
+            } else rest.sortedWith(byScore)
+        }
+        val wf = if (h == Horizon.LONG && potSort == PotSort.SCORE) rows.count { it.c.fundamentals && it.c.hasFundamentals } else 0
+        return PotView(rows, pinned.sortedWith(byScore), wf)
+    }
 
     // ------------------------------------------------------------ Suche
 

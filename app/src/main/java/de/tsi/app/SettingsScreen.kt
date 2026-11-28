@@ -114,7 +114,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth()) { Text("Alle Stellschrauben zurücksetzen") }
         }
         item {
-            Text("TSI Trends 1.5 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
+            Text("TSI Trends 1.6 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
                 style = MaterialTheme.typography.labelSmall, color = C.muted)
         }
     }

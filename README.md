@@ -9,6 +9,7 @@ Releases → „TSI Trends – neueste APK“ → `TSI-Trends.apk` (wird bei jed
 | Reiter | Inhalt |
 |---|---|
 | Übersicht | Watchlist mit Score-Pfeil, Empfehlungsstufe, Kurs, 6-Monats-Verlauf, TSI-Zustand; Sortierung nach Score/TSI/Tag/Name |
+| Top Potential (ab 1.6) | Nebenwerte (MDAX/SDAX bzw. S&P SmallCap 600) nach kurz- oder langfristigem Profil, Entdecken über aktuelle Berichte |
 | Markt | DAX, S&P 500 (+ verwendete Indizes) mit 200-Tage-Linie, VIX, US-Zinsstruktur, Status des Marktfilters |
 | Backtest | Informationskoeffizient (Rang-IC) mit t-Wert, Trefferquote, Top-minus-Flop-Drittel, Vergleich mit TSI allein |
 | Stellschrauben | Faktor-Gewichte, Marktfilter (Dämpfung, VIX-Schwelle), TSI-Parameter, Horizont, Historie, Vergleichsindex, Datenquellen |
@@ -45,6 +46,22 @@ Im Reiter **News** einer Aktie bewertet Claude (Anthropic) auf Knopfdruck bis zu
 - **Als QR-Code anzeigen:** für ein weiteres Gerät, nur nach Entsperren (Fingerabdruck/PIN), offline erzeugt (ZXing), Bildschirmfotos gesperrt, schließt nach 60 s.
 - QR-Code am PC nur offline erzeugen, z. B. `qrencode -t ansiutf8 'sk-ant-…'`; keine Online-Generatoren.
 
+## Top Potential (ab 1.6)
+Ziel: Aktien abseits der großen Indexwerte finden, die man nicht ohnehin auf dem Schirm hat.
+
+| Baustein | Umsetzung |
+|---|---|
+| Universum | eingebettet: MDAX + SDAX (120 Werte, Wikipedia-Stand 21.09.2026), S&P SmallCap 600 (595 Werte, abgerufen 28.11.2026; 8 nicht mehr gehandelte Titel entfernt). Yahoo-Kürzel per Suche zugeordnet und per Kursabruf geprüft. Keine DAX-/S&P-500-Werte. |
+| Kurse | Yahoo „Spark“: 20 Symbole je Anfrage, 2 Jahre täglich (DE 7, US 30 Anfragen; lokal gemessen 1,5 s bzw. 3,4 s). Zwischenspeicher 12 h. |
+| Kurzfristig (1–3 M) | 52-W-Hoch 1,0 · Rel. Stärke 1,0 · Trend 0,75 · TSI 0,5 · Momentum 0,5 · geringe Schwankung 0,25 |
+| Langfristig (6–12 M) | Qualität 1,5 · Momentum 1,0 · Bewertung 1,0 · geringe Schwankung 0,75 · Trend 0,5 · Rel. Stärke 0,25 · 52-W-Hoch 0,25; Fundamentaldaten nur für die 30 besten nach Kursfaktoren |
+| Vergleichsindex | eigener Index (^MDAXI, ^SDAXI, ^SP600) – gilt jetzt auch in der Watchlist für diese Werte (Einstellung „Automatisch“) |
+| Ausgeblendet | Schwankung < 10 % p. a.: bei Nebenwerten fast immer ein laufendes Übernahmeangebot (11/2026: MarineMax, Safety Insurance, DoubleVerify, Organon, Payoneer, Delivery Hero …; 5-%-Quantil der übrigen 16–18 %) |
+| Berichte | Google News (14 Tage), 7 deutsche bzw. 6 englische breite Suchen; Namensabgleich mit „längster Treffer gewinnt“, strenge Zuordnung für mehrdeutige Namen (Puma, Fuchs, Rational, Box, Q2 …), Analysehaus als Satzsubjekt wird ignoriert, Fülltexte („So viel Gewinn hätte …“, 13F-Meldungen) aussortiert. Richtung von Analystenstimmen grob per Schlüsselwort. Lokal 11/2026: DE 569 Schlagzeilen → 70 Werte, US 455 → 17 Werte. |
+| Rückblick | an Stichtagen (alle 21 Handelstage) Rang-IC des Profils (nur Kursfaktoren) mit der Überrendite ggü. dem eigenen Index über 21 bzw. 63 Tage; t-Wert nach Newey-West. Lokal 11/2026: DE kurz IC +0,02 (t 0,3), lang −0,05 (t −0,9); US kurz −0,00, lang −0,01 → kein belastbarer Zusammenhang. |
+
+Grenzen: Survivorship-Bias (heutige Indexmitglieder), nur ~1 Jahr Rückblick, keine Liquiditäts-/Spread-Daten, Namensabgleich kann irren.
+
 ## Datenquellen
 | Daten | Primär | Ersatz | CI-Diagnose 27.11.2026 |
 |---|---|---|---|
@@ -59,7 +76,7 @@ Ab 1.2 zusätzlich: Branche (Yahoo-Suche ✅), Schlagzeilen (Google News RSS ✅
 Termine (Yahoo calendarEvents: in der CI ❌ HTTP 401/429 → geschätztes Zeitfenster aus dem Quartalsrhythmus).
 
 ## Tests
-`app/src/test/.../core/CoreTest.kt` prüft Indikatoren, Score, Parser und den Backtest an synthetischen Daten. Der Live-Test (`live/LiveSmokeTest.kt`) läuft nur in der CI (`LIVE_TESTS=1`) und protokolliert Abrufe gegen die echten Quellen.
+`app/src/test/.../core/CoreTest.kt` prüft Indikatoren, Score, Parser und den Backtest an synthetischen Daten; `DiscoveryTest.kt` das Top-Potential-Universum, den Spark-Parser, die Zuordnung von Schlagzeilen, den Rückblick (synthetischer Drift) und Newey-West. Der Live-Test (`live/LiveSmokeTest.kt`) läuft nur in der CI (`LIVE_TESTS=1`) und protokolliert Abrufe gegen die echten Quellen.
 
 ## Grenzen
 Survivorship-Bias der eigenen Liste, kleine Stichproben, keine Kosten/Steuern/Dividenden, Fundamentaldaten nicht im Backtest. Keine Anlageberatung.

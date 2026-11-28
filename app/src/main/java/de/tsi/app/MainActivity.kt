@@ -21,6 +21,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -95,8 +100,14 @@ fun CrashScreen(report: String, onContinue: () -> Unit, onReset: () -> Unit) {
 
 private class Tab(val label: String, val title: String, val icon: ImageVector)
 
+private const val TAB_OVERVIEW = 0
+private const val TAB_POTENTIAL = 1
+private const val TAB_MARKET = 2
+private const val TAB_BACKTEST = 3
+
 private val tabs = listOf(
     Tab("Übersicht", "TSI Trends", Icons.AutoMirrored.Filled.List),
+    Tab("Top Potential", "Top Potential", Icons.Filled.Star),
     Tab("Markt", "Marktumfeld", AppIcons.TrendingUp),
     Tab("Backtest", "Backtest", AppIcons.Bars),
     Tab("Stellschrauben", "Stellschrauben", Icons.Filled.Settings),
@@ -127,33 +138,25 @@ fun App(vm: MainViewModel = viewModel()) {
                     Column {
                         Text(tabs[tab].title, fontWeight = FontWeight.Bold)
                         val sub = when (tab) {
-                            0 -> vm.lastUpdate?.let { "Stand ${Fmt.time(it)} · Empfehlungs-Score aus ${de.tsi.app.core.Factor.entries.size} Faktoren" } ?: "Lade Kurse …"
-                            1 -> "Vergleichsindizes, VIX, Zinsstruktur"
-                            2 -> "Wie gut der Score in der Vergangenheit war"
+                            TAB_OVERVIEW -> vm.lastUpdate?.let { "Stand ${Fmt.time(it)} · Empfehlungs-Score aus ${de.tsi.app.core.Factor.entries.size} Faktoren" } ?: "Lade Kurse …"
+                            TAB_POTENTIAL -> "Nebenwerte abseits der Großen, kurz- oder langfristig"
+                            TAB_MARKET -> "Vergleichsindizes, VIX, Zinsstruktur"
+                            TAB_BACKTEST -> "Wie gut der Score in der Vergangenheit war"
                             else -> "Gewichte, Filter und Datenquellen"
                         }
                         Text(sub, style = MaterialTheme.typography.labelSmall, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 actions = {
-                    if (tab <= 1) IconButton(onClick = vm::refresh) { Icon(Icons.Filled.Refresh, "Aktualisieren") }
+                    if (tab == TAB_OVERVIEW || tab == TAB_MARKET) IconButton(onClick = vm::refresh) { Icon(Icons.Filled.Refresh, "Aktualisieren") }
+                    if (tab == TAB_POTENTIAL) IconButton(onClick = vm::refreshPotential) { Icon(Icons.Filled.Refresh, "Neu laden") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = C.bg),
             )
         },
-        bottomBar = {
-            NavigationBar(containerColor = C.card) {
-                tabs.forEachIndexed { i, t ->
-                    NavigationBarItem(
-                        selected = tab == i, onClick = { tab = i },
-                        icon = { Icon(t.icon, null) },
-                        label = { Text(t.label, maxLines = 1) },
-                    )
-                }
-            }
-        },
+        bottomBar = { BottomBar(tab) { tab = it } },
         floatingActionButton = {
-            if (tab == 0) ExtendedFloatingActionButton(
+            if (tab == TAB_OVERVIEW) ExtendedFloatingActionButton(
                 onClick = { showAdd = true },
                 icon = { Icon(Icons.Filled.Add, null) },
                 text = { Text("Aktie hinzufügen") },
@@ -163,13 +166,46 @@ fun App(vm: MainViewModel = viewModel()) {
     ) { pad ->
         val m = Modifier.padding(pad)
         when (tab) {
-            0 -> OverviewScreen(vm, onOpen = { selected = it }, modifier = m)
-            1 -> MarketScreen(vm, m)
-            2 -> BacktestScreen(vm, m)
+            TAB_OVERVIEW -> OverviewScreen(vm, onOpen = { selected = it }, modifier = m)
+            TAB_POTENTIAL -> PotentialScreen(vm, onOpen = { selected = it }, modifier = m)
+            TAB_MARKET -> MarketScreen(vm, m)
+            TAB_BACKTEST -> BacktestScreen(vm, m)
             else -> SettingsScreen(vm, m)
         }
     }
     if (showAdd) AddDialog(vm) { showAdd = false; vm.clearSearch() }
+}
+
+/**
+ * Eigene Navigationsleiste statt NavigationBar: Fünf Reiter mit langen Beschriftungen („Top Potential“,
+ * „Stellschrauben“) passen ohne die festen 8-dp-Abstände der Material-Leiste auch auf 360-dp-Displays.
+ */
+@Composable
+private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
+    Surface(color = C.card) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(68.dp).selectableGroup()) {
+            tabs.forEachIndexed { i, t ->
+                val sel = i == selected
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().selectable(selected = sel, onClick = { onSelect(i) }, role = Role.Tab),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).background(if (sel) Color(0xFF0C4A6E) else Color.Transparent)
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                    ) {
+                        Icon(t.icon, null, tint = if (sel) C.text else C.muted, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        t.label, fontSize = 11.sp, letterSpacing = 0.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        color = if (sel) C.text else C.muted, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
