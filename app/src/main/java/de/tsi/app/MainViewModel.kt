@@ -614,6 +614,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (miss > 0) potNote = "Fundamentaldaten für $miss von ${got.size} Werten nicht abrufbar."
             }
             enriching = null
+            // Während des Ladens auf eine andere Region gewechselt: dort jetzt nachholen
+            if (potHorizon == Horizon.LONG && potRegion != r) enrich(potRegion)
         }
     }
 
@@ -653,10 +655,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val vix = market?.vixNow ?: Double.NaN
         val ments = reportStates[potRegion]?.mentions ?: emptyMap()
         val h = potHorizon
+        // entries ist Compose-Zustand: nach „Zur Watchlist hinzufügen“ wird die Liste sofort neu aufgebaut
+        val inWatch = entries.map { it.symbol }.toHashSet()
         val all = scan.candidates.mapNotNull { c ->
             val e = c.entry ?: return@mapNotNull null
             if (potSegment != null && e.index != potSegment) return@mapNotNull null
-            PotRow(c, e, Discovery.score(c, h, s, Discovery.stressFor(scan, e, s, vix)), ments[c.symbol], contains(c.symbol))
+            PotRow(c, e, Discovery.score(c, h, s, Discovery.stressFor(scan, e, s, vix)), ments[c.symbol], c.symbol in inWatch)
         }
         val (pinned, rest) = all.partition { it.c.pinned }
         val byScore = compareByDescending<PotRow> { if (it.r.score.isNaN()) Double.NEGATIVE_INFINITY else it.r.score }

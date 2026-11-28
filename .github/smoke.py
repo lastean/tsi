@@ -92,16 +92,45 @@ def scroll_find(pattern, swipes=10):
     return dump()
 
 
+SUMMARY = []
+SHOTS = []
+
+
+def note(label, items):
+    """Merkt Prüfpunkte für die Zusammenfassung am Ende des Protokolls."""
+    line = f"{label}: {items}"
+    print("   " + line)
+    SUMMARY.append(line)
+
+
 def shot(name):
-    """Bildschirmfoto als Base64 ins Protokoll (zum Prüfen des Layouts ohne Artefakt-Upload)."""
+    """Bildschirmfoto merken; am Ende verkleinert (JPEG) als Base64 ins Protokoll (Layout-Prüfung ohne Artefakte)."""
     try:
         data = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+        SHOTS.append((name, data))
     except Exception as e:  # noqa: BLE001
-        print("   Screenshot-Fehler:", e); return
-    b64 = base64.b64encode(data).decode()
-    print(f"=====SHOT {name} {len(data)} Bytes")
-    for i in range(0, len(b64), 3000):
-        print(f"SHOT|{name}|{i // 3000:03d}|{b64[i:i + 3000]}")
+        print("   Screenshot-Fehler:", e)
+
+
+def dump_shots():
+    try:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], capture_output=True, timeout=180)
+        from io import BytesIO
+        from PIL import Image
+    except Exception as e:  # noqa: BLE001
+        print("Pillow nicht verfügbar:", e); return
+    for name, data in SHOTS:
+        try:
+            im = Image.open(BytesIO(data)).convert("RGB")
+            if im.width > 360:
+                im = im.resize((360, int(im.height * 360 / im.width)))
+            buf = BytesIO(); im.save(buf, "JPEG", quality=55)
+            b64 = base64.b64encode(buf.getvalue()).decode()
+            print(f"=====SHOT {name} {im.width}x{im.height} {len(buf.getvalue())} Bytes")
+            for i in range(0, len(b64), 4000):
+                print(f"SHOT|{name}|{i // 4000:03d}|{b64[i:i + 4000]}")
+        except Exception as e:  # noqa: BLE001
+            print("Screenshot", name, "nicht lesbar:", e)
 
 
 def crashes():
@@ -135,24 +164,26 @@ if alive():
     # Top Potential: Nebenwerte laden (Deutschland, dann USA), Filter umschalten, Karte aufklappen
     tap(n, r"^Top Potential$"); time.sleep(25)
     n = show("Top Potential · Deutschland · kurzfristig", limit=60)
-    print("   TP-STATUS:", [t[:120] for t, _ in n if re.search(r"bewertet|Rückblick|Berichte:|⚠|Lade Kurse", t)][:6])
+    note("TP-STATUS", [t[:160] for t, _ in n if re.search(r"bewertet|Rückblick|Rang-IC|Berichte:|⚠|Lade Kurse|unter der|über der", t)][:8])
+    note("TP-LISTE", [t[:60] for t, _ in n][:40])
     shot("tp_de_kurz")
     tap(n, r"^1$"); time.sleep(2)
     n = scroll_find(r"Zur Watchlist hinzufügen|Analyse öffnen", swipes=3)
-    print("   TP-KARTE:", [t[:80] for t, _ in n if re.search(r"Faktoren|Watchlist|Berichte \(", t)][:6])
+    note("TP-KARTE", [t[:80] for t, _ in n if re.search(r"Faktoren|Watchlist|Berichte \(|Vergleichsindex", t)][:6])
     shot("tp_de_karte")
     for _ in range(6):  # zurück nach oben
         w, h = screen(); adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.3)), str(w // 2), str(int(h * 0.8)), "250"); time.sleep(0.6)
     n = dump()
     tap(n, r"^Langfristig"); time.sleep(20)
     n = show("Top Potential · langfristig", limit=40)
-    print("   TP-LANG:", [t[:100] for t, _ in n if re.search(r"Vorauswahl|Fundamentaldaten|KGV|nur Kursdaten", t)][:6])
+    note("TP-LANG", [t[:100] for t, _ in n if re.search(r"Vorauswahl|Fundamentaldaten|KGV|nur Kursdaten|Rang-IC", t)][:8])
     tap(n, r"^Nach Berichten"); time.sleep(3)
     n = show("Top Potential · nach Berichten", limit=40)
+    note("TP-BERICHTE", [t[:70] for t, _ in n if re.search(r"Bericht|Analyst", t)][:8])
     tap(n, r"^Nach Score$"); time.sleep(1)
     tap(dump(), r"^USA$"); time.sleep(40)
     n = show("Top Potential · USA", limit=40)
-    print("   TP-USA:", [t[:120] for t, _ in n if re.search(r"bewertet|Rückblick|Berichte:|⚠|Lade Kurse", t)][:6])
+    note("TP-USA", [t[:160] for t, _ in n if re.search(r"bewertet|Rückblick|Rang-IC|Berichte:|⚠|Lade Kurse", t)][:6])
     shot("tp_usa")
     tap(n, r"^Kurzfristig"); time.sleep(1)
     tap(dump(), r"^Deutschland$"); time.sleep(2)
@@ -213,6 +244,11 @@ if alive():
     n = show("Suche „BASF“", limit=20)
     adb("shell", "input", "keyevent", "4"); time.sleep(1)
 
-print("\n===== ERGEBNIS: App am Ende aktiv:", alive(), "=====")
+ok = alive()
 crashes()
-adb("exec-out", "screencap", "-p")
+dump_shots()
+print("\n===== ZUSAMMENFASSUNG =====")
+print("Bildschirm:", adb("shell", "wm", "size").strip(), "·", adb("shell", "wm", "density").strip())
+for line in SUMMARY:
+    print(line)
+print("===== ERGEBNIS: App am Ende aktiv:", ok, "=====")
