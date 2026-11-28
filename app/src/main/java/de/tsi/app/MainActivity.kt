@@ -33,7 +33,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -44,7 +56,45 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(AColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AColor.TRANSPARENT),
         )
-        setContent { TsiTheme { App() } }
+        val ctx = this
+        setContent {
+            TsiTheme {
+                // Nach einem Absturz zuerst den Bericht zeigen, bevor die Daten erneut geladen werden
+                var crash by remember { mutableStateOf(CrashLog.read(ctx)) }
+                val report = crash
+                if (report != null) {
+                    CrashScreen(
+                        report,
+                        onContinue = { CrashLog.clear(ctx); crash = null },
+                        onReset = { CrashLog.resetData(ctx); CrashLog.clear(ctx); crash = null },
+                    )
+                } else {
+                    App()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CrashScreen(report: String, onContinue: () -> Unit, onReset: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    Surface(color = C.bg, modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Die App wurde beim letzten Mal unerwartet beendet", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Bitte kopiere den Fehlerbericht und schick ihn zur Fehlersuche. Er enthält nur App-Version, Android-Version, Gerätemodell und den technischen Ablauf, keine persönlichen Daten.",
+                style = MaterialTheme.typography.bodyMedium, color = C.muted)
+            Card(colors = CardDefaults.cardColors(containerColor = C.card), modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Text(report, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = C.text,
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(12.dp))
+            }
+            Button(onClick = { clipboard.setText(AnnotatedString(report)); copied = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (copied) "Kopiert ✓" else "Fehlerbericht kopieren")
+            }
+            OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text("Zwischenspeicher und Stellschrauben zurücksetzen, dann starten") }
+            TextButton(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("App normal starten") }
+        }
     }
 }
 

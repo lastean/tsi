@@ -30,6 +30,22 @@ jobs:
           gradle :app:testDebugUnitTest --tests 'de.tsi.app.live.*' --rerun --no-daemon -q || true
           echo "===== LIVE-REPORT ====="
           cat app/build/live-report.txt || echo "kein Report"
+      - name: KVM für den Emulator freischalten
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Smoke-Test im Android-Emulator (Start, alle Bereiche)
+        continue-on-error: true
+        timeout-minutes: 25
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: python3 .github/smoke.py app/build/outputs/apk/release/app-release.apk
       - name: APK umbenennen
         run: cp app/build/outputs/apk/release/app-release.apk TSI-Trends.apk
       - uses: actions/upload-artifact@v4

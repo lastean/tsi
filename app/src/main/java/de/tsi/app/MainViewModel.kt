@@ -26,6 +26,7 @@ import de.tsi.app.core.Macro
 import de.tsi.app.core.Prices
 import de.tsi.app.core.Sec
 import de.tsi.app.core.Yahoo
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -89,13 +90,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var backtestJob: Job? = null
     private var searchJob: Job? = null
 
+    /** Fehler in Hintergrundaufgaben dürfen die App nicht beenden: als Hinweis anzeigen. */
+    private val errorHandler = CoroutineExceptionHandler { _, e ->
+        android.util.Log.e("TSI", "Fehler in Hintergrundaufgabe", e)
+        notices = (notices + "Interner Fehler: ${e.javaClass.simpleName}: ${e.message ?: ""}").takeLast(6)
+        refreshing = false
+        backtestBusy = false
+    }
+
     init { refresh() }
 
     // ------------------------------------------------------------ Laden
 
     fun refresh() {
         refreshJob?.cancel()
-        refreshJob = viewModelScope.launch {
+        refreshJob = viewModelScope.launch(errorHandler) {
             refreshing = true
             val s = settings
             val notes = mutableListOf<String>()
@@ -234,18 +243,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val (newEntries, mv) = withContext(Dispatchers.Default) {
             val es = w.map { item ->
                 val d = snap[item.symbol]
+                var buildError: Exception? = null
                 val a = d?.let {
-                    Analysis.build(it, c, if (s.useSec) f[item.symbol] else null, s,
-                        profile = if (s.useSec) pr[item.symbol] else null, calendar = if (s.calendarOn) cal[item.symbol] else null)
+                    try {
+                        Analysis.build(it, c, if (s.useSec) f[item.symbol] else null, s,
+                            profile = if (s.useSec) pr[item.symbol] else null, calendar = if (s.calendarOn) cal[item.symbol] else null)
+                    } catch (e: Exception) {
+                        android.util.Log.e("TSI", "Auswertung ${item.symbol} fehlgeschlagen", e)
+                        buildError = e
+                        null
+                    }
                 }
                 when {
                     a != null -> Entry(item.symbol, a.name, a)
+                    buildError != null -> Entry(item.symbol, d?.name ?: item.symbol, error = "Auswertung fehlgeschlagen: ${buildError?.javaClass?.simpleName}")
                     d != null -> Entry(item.symbol, d.name, error = "Zu wenig Kursdaten für die Auswertung")
                     errs[item.symbol] != null -> Entry(item.symbol, item.name.ifBlank { item.symbol }, error = errs[item.symbol])
                     else -> Entry(item.symbol, item.name.ifBlank { item.symbol })
                 }
             }
-            es to MarketView.build(c, s, w.map { Benchmarks.forSymbol(it.symbol, s.benchmark) })
+            es to runCatching { MarketView.build(c, s, w.map { Benchmarks.forSymbol(it.symbol, s.benchmark) }) }
+                .onFailure { android.util.Log.e("TSI", "Marktansicht fehlgeschlagen", it) }.getOrNull()
         }
         entries = newEntries
         market = mv
@@ -253,7 +271,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun scheduleRecompute() {
         recomputeJob?.cancel()
-        recomputeJob = viewModelScope.launch {
+        recomputeJob = viewModelScope.launch(errorHandler) {
             delay(150)
             recomputeNow()
             runBacktest()
@@ -265,9 +283,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = settings
         val list = watch.mapNotNull { stocks[it.symbol] }
         val c = ctx
-        backtestJob = viewModelScope.launch {
+        backtestJob = viewModelScope.launch(errorHandler) {
             backtestBusy = true
-            backtest = withContext(Dispatchers.Default) { Backtest.run(list, c, s) }
+            backtest = withContext(Dispatchers.Default) {
+                runCatching { Backtest.run(list, c, s) }.onFailure { android.util.Log.e("TSI", "Backtest fehlgeschlagen", it) }.getOrNull()
+            }
             backtestBusy = false
         }
     }
@@ -318,7 +338,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val cur = news[symbol]
         if (!force && cur != null && (cur.loading || System.currentTimeMillis() - cur.fetchedAt < 15 * 60_000L)) return
         news = news + (symbol to (cur ?: NewsState()).copy(loading = true, error = null))
-        viewModelScope.launch {
+        viewModelScope.launch(errorHandler) {
             val r = withContext(Dispatchers.IO) { runCatching { News.forStock(symbol, name) } }
             news = news + (symbol to r.fold(
                 { NewsState(items = it, fetchedAt = System.currentTimeMillis()) },
@@ -334,7 +354,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchJob?.cancel()
         searchError = null
         if (q.isBlank()) { hits = emptyList(); searching = false; return }
-        searchJob = viewModelScope.launch {
+        searchJob = viewModelScope.launch(errorHandler) {
             delay(350)
             searching = true
             try {
