@@ -75,7 +75,7 @@ data class ReportsState(
     val error: String? = null,
 )
 
-enum class PotSort(val label: String) { SCORE("Nach Score"), REPORTS("Nach Berichten") }
+enum class PotSort(val label: String) { SCORE("Score"), REPORTS("Berichte") }
 
 /** Eine Zeile der Top-Potential-Liste. */
 class PotRow(val c: Candidate, val e: UEntry, val r: ScoreResult, val m: Mentions?, val inWatch: Boolean)

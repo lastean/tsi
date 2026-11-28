@@ -26,6 +26,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -139,7 +142,7 @@ fun App(vm: MainViewModel = viewModel()) {
                         Text(tabs[tab].title, fontWeight = FontWeight.Bold)
                         val sub = when (tab) {
                             TAB_OVERVIEW -> vm.lastUpdate?.let { "Stand ${Fmt.time(it)} · Empfehlungs-Score aus ${de.tsi.app.core.Factor.entries.size} Faktoren" } ?: "Lade Kurse …"
-                            TAB_POTENTIAL -> "Nebenwerte abseits der Großen, kurz- oder langfristig"
+                            TAB_POTENTIAL -> "Nebenwerte abseits von DAX und S&P 500"
                             TAB_MARKET -> "Vergleichsindizes, VIX, Zinsstruktur"
                             TAB_BACKTEST -> "Wie gut der Score in der Vergangenheit war"
                             else -> "Gewichte, Filter und Datenquellen"
@@ -182,26 +185,35 @@ fun App(vm: MainViewModel = viewModel()) {
  */
 @Composable
 private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     Surface(color = C.card) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(68.dp).selectableGroup()) {
-            tabs.forEachIndexed { i, t ->
-                val sel = i == selected
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().selectable(selected = sel, onClick = { onSelect(i) }, role = Role.Tab),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(if (sel) Color(0xFF0C4A6E) else Color.Transparent)
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+        BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            // Einheitliche Schriftgröße, die auch die längste Beschriftung in eine Reiterbreite passen lässt (9–11 sp)
+            val itemPx = with(density) { (maxWidth / tabs.size - 6.dp).toPx() }
+            val base = TextStyle(fontSize = 11.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
+            val widest = remember(itemPx) { tabs.maxOf { measurer.measure(it.label, base).size.width }.toFloat() }
+            val size = (11f * minOf(1f, itemPx / widest)).coerceAtLeast(9f).sp
+            Row(Modifier.fillMaxWidth().height(68.dp).selectableGroup()) {
+                tabs.forEachIndexed { i, t ->
+                    val sel = i == selected
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().selectable(selected = sel, onClick = { onSelect(i) }, role = Role.Tab),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(t.icon, null, tint = if (sel) C.text else C.muted, modifier = Modifier.size(22.dp))
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50)).background(if (sel) Color(0xFF0C4A6E) else Color.Transparent)
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                        ) {
+                            Icon(t.icon, null, tint = if (sel) C.text else C.muted, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            t.label, fontSize = size, letterSpacing = 0.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                            color = if (sel) C.text else C.muted, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                        )
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        t.label, fontSize = 11.sp, letterSpacing = 0.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                        color = if (sel) C.text else C.muted, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                    )
                 }
             }
         }

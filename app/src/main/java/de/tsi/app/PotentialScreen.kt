@@ -103,15 +103,14 @@ private fun FilterCard(vm: MainViewModel) {
         }
         ChipRow {
             Horizon.entries.forEach { h ->
-                FilterChip(selected = h == vm.potHorizon, onClick = { vm.selectPotHorizon(h) }, label = { Text("${h.label} · ${h.span}") })
+                FilterChip(selected = h == vm.potHorizon, onClick = { vm.selectPotHorizon(h) }, label = { Text(h.label) })
             }
         }
         val segs = Universe.segments(region)
         if (segs.size > 1) ChipRow {
             FilterChip(selected = vm.potSegment == null, onClick = { vm.selectPotSegment(null) }, label = { Text("Alle") })
             segs.forEach { sgm ->
-                FilterChip(selected = vm.potSegment == sgm, onClick = { vm.selectPotSegment(sgm) },
-                    label = { Text(if (sgm == "SDAX") "SDAX (kleinste)" else sgm) })
+                FilterChip(selected = vm.potSegment == sgm, onClick = { vm.selectPotSegment(sgm) }, label = { Text(sgm) })
             }
         }
         val rep = vm.reportStates[region]
@@ -122,10 +121,11 @@ private fun FilterCard(vm: MainViewModel) {
                     label = { Text(s.label + (n?.let { " ($it)" } ?: "")) })
             }
         }
-        Text(vm.potHorizon.explain, style = MaterialTheme.typography.labelSmall, color = C.muted)
+        Text("${vm.potHorizon.span}: ${vm.potHorizon.explain}", style = MaterialTheme.typography.labelSmall, color = C.muted)
     }
 }
 
+/** Kompakter Stand (Kurse, Marktfilter, Rückblick, Berichte); Einzelheiten zum Aufklappen. */
 @Composable
 private fun StatusCard(vm: MainViewModel) {
     val region = vm.potRegion
@@ -134,7 +134,8 @@ private fun StatusCard(vm: MainViewModel) {
     val err = vm.scanErrors[region]
     val rep = vm.reportStates[region]
     val s = vm.settings
-    SectionCard {
+    var more by rememberSaveable { mutableStateOf(false) }
+    SectionCard(modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable { more = !more }) {
         if (prog != null) {
             Text("Lade Kurse von ${Universe.of(region).size} Nebenwerten … (${prog.first}/${prog.second})", style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(6.dp))
@@ -146,55 +147,66 @@ private fun StatusCard(vm: MainViewModel) {
             TextButton(onClick = vm::refreshPotential) { Text("Erneut versuchen") }
         }
         if (scan != null) {
-            Text(
-                "${region.universe}: ${scan.candidates.size} von ${scan.requested} Werten bewertet · Kurse ${Fmt.since(scan.createdAt)}",
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-            )
-            if (scan.skipped > 0) Text("${scan.skipped} ohne aktuelle Kurse oder mit weniger als 6 Monaten Historie übersprungen.",
-                style = MaterialTheme.typography.labelSmall, color = C.muted)
-            Spacer(Modifier.height(6.dp))
-            scan.benchBelow.forEach { (b, below) ->
-                val perf = scan.bench6m[b]
-                val txt = "${Benchmarks.name(b)}: " + (perf?.let { Fmt.frac(it) + " in 6 Monaten, " } ?: "") +
-                    when (below) { true -> "unter der 200-Tage-Linie"; false -> "über der 200-Tage-Linie"; null -> "Trend unbekannt" }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(txt, style = MaterialTheme.typography.labelMedium, color = if (below == true) C.warn else C.muted, modifier = Modifier.weight(1f))
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${scan.candidates.size} von ${scan.requested} bewertet · Kurse ${Fmt.since(scan.createdAt)}",
+                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(if (more) "▲" else "Details ▼", style = MaterialTheme.typography.labelMedium, color = C.accent)
             }
-            if (s.filterOn && scan.benchBelow.values.any { it == true }) {
-                Text("Marktfilter aktiv: Trendfaktoren werden für diese Indexmitglieder um ${Fmt.num((1 - s.damp) * 100, 0)} % gedämpft.",
-                    style = MaterialTheme.typography.labelSmall, color = C.warn)
+            val below = scan.benchBelow.filterValues { it == true }.keys
+            if (s.filterOn && below.isNotEmpty()) {
+                Text("Marktfilter aktiv: ${below.joinToString { Benchmarks.name(it) }} unter der 200-Tage-Linie, Trendfaktoren gedämpft",
+                    style = MaterialTheme.typography.labelMedium, color = C.warn)
             }
-            Spacer(Modifier.height(8.dp))
-            LookbackLine(scan.lookback[vm.potHorizon], vm.potHorizon)
+            val lb = scan.lookback[vm.potHorizon]
+            if (lb != null) {
+                Text("Rückblick: ${lb.verdict} (Rang-IC ${Fmt.signed(lb.meanIc, 2)}, t ${Fmt.signed(lb.t, 1)})",
+                    style = MaterialTheme.typography.labelMedium, color = lookbackColor(lb))
+            }
         }
-        Spacer(Modifier.height(6.dp))
         when {
             rep == null || rep.loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
                 Text("Durchsuche aktuelle Berichte …", style = MaterialTheme.typography.labelMedium, color = C.muted)
             }
             rep.error != null && rep.mentions.isEmpty() -> Text("Berichte nicht abrufbar: ${rep.error}", style = MaterialTheme.typography.labelMedium, color = C.down)
-            else -> Text(
-                "Berichte: ${rep.headlines} Schlagzeilen der letzten ${de.tsi.app.core.Reports.DAYS} Tage, ${rep.mentions.size} Werte erwähnt · ${Fmt.since(rep.fetchedAt)}",
-                style = MaterialTheme.typography.labelMedium, color = C.muted,
-            )
+            else -> Text("Berichte: ${rep.mentions.size} Werte in ${rep.headlines} Schlagzeilen (${de.tsi.app.core.Reports.DAYS} Tage) · ${Fmt.since(rep.fetchedAt)}",
+                style = MaterialTheme.typography.labelMedium, color = C.muted)
         }
-        if (vm.enriching == region) {
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("Lade Fundamentaldaten für die Vorauswahl …", style = MaterialTheme.typography.labelMedium, color = C.muted)
-            }
+        if (vm.enriching == region) Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Lade Fundamentaldaten für die Vorauswahl …", style = MaterialTheme.typography.labelMedium, color = C.muted)
         }
         if (vm.potHorizon == Horizon.LONG && !s.useSec) {
-            Text("Fundamentaldaten sind in den Stellschrauben ausgeschaltet: das langfristige Profil nutzt nur Kursfaktoren.",
+            Text("Fundamentaldaten sind in den Stellschrauben ausgeschaltet: langfristig zählen nur Kursfaktoren.",
                 style = MaterialTheme.typography.labelSmall, color = C.warn)
         }
         vm.potNote?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = C.warn) }
+        if (more && scan != null) {
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = C.grid)
+            Spacer(Modifier.height(8.dp))
+            Text("Universum: ${region.universe} (Stand ${Universe.STAND})", style = MaterialTheme.typography.labelMedium, color = C.muted)
+            if (scan.skipped > 0) Text("${scan.skipped} Werte ohne aktuelle Kurse oder mit weniger als 6 Monaten Historie übersprungen.",
+                style = MaterialTheme.typography.labelSmall, color = C.muted)
+            scan.benchBelow.forEach { (b, bl) ->
+                val perf = scan.bench6m[b]
+                Text("${Benchmarks.name(b)}: " + (perf?.let { Fmt.frac(it) + " in 6 Monaten, " } ?: "") +
+                    when (bl) { true -> "unter der 200-Tage-Linie"; false -> "über der 200-Tage-Linie"; null -> "Trend unbekannt" },
+                    style = MaterialTheme.typography.labelMedium, color = if (bl == true) C.warn else C.muted)
+            }
+            Spacer(Modifier.height(6.dp))
+            LookbackLine(scan.lookback[vm.potHorizon], vm.potHorizon)
+        }
     }
+}
+
+private fun lookbackColor(lb: Lookback) = when {
+    lb.periods < 6 -> C.muted
+    lb.t >= 2 && lb.meanIc > 0 -> C.up
+    lb.t <= -2 && lb.meanIc < 0 -> C.down
+    else -> C.muted
 }
 
 @Composable
@@ -203,12 +215,7 @@ private fun LookbackLine(lb: Lookback?, h: Horizon) {
         Text("Rückblick: mit den geladenen Kursen nicht berechenbar.", style = MaterialTheme.typography.labelMedium, color = C.muted)
         return
     }
-    val col = when {
-        lb.periods < 6 -> C.muted
-        lb.t >= 2 && lb.meanIc > 0 -> C.up
-        lb.t <= -2 && lb.meanIc < 0 -> C.down
-        else -> C.muted
-    }
+    val col = lookbackColor(lb)
     Text("Rückblick ${h.label.lowercase()}es Profil (${Fmt.date(lb.start)}–${Fmt.date(lb.end)})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     Text(
         "${lb.periods} Stichtage, je ${lb.horizonDays} Handelstage voraus: Rang-IC ${Fmt.signed(lb.meanIc, 3)} (t ${Fmt.signed(lb.t, 1)}), " +
