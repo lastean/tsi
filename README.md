@@ -28,6 +28,15 @@ Releases → „TSI Trends – neueste APK“ → `TSI-Trends.apk` (wird bei jed
 Abbildung je Faktor: `s = tanh(richtung · (roh − zentrum) / skala)`; Score = `100 · Σ wᵢ mᵢ sᵢ / Σ wᵢ`.
 Marktfilter: Index unter SMA₂₀₀ oder VIX > Schwelle → Trendfaktoren × Dämpfung (Daniel & Moskowitz 2016; Barroso & Santa-Clara 2015).
 
+## KI-News-Radar (ab 1.3)
+Im Reiter **News** einer Aktie bewertet Claude (Anthropic) auf Knopfdruck bis zu 25 Schlagzeilen: Nachrichtenlage (−2 … +2), Risiko (niedrig/mittel/hoch), erkannte Ereignisse mit Verweis auf die Schlagzeile, Zusammenfassung und Sicherheit der Einschätzung.
+
+- Eigener Anthropic-API-Schlüssel nötig (Stellschrauben → KI-News-Radar); er wird mit einem Schlüssel aus dem Android-Keystore AES-GCM-verschlüsselt gespeichert.
+- Modell: Claude Opus 5.5 (Standard, mit serverseitigem Ersatzmodell bei Ablehnung) oder Claude Haiku 5.5; strukturierte Ausgabe per JSON-Schema.
+- Gesendet werden nur Schlagzeilen, Quelle, Alter und Firmenname. Ergebnisse werden 7 Tage gespeichert.
+- Fließt **nicht** in den Score ein, außer das Gewicht „Nachrichtenlage“ wird über 0 gestellt (dann nur Bewertungen < 24 h). Begründung: Schlagzeilen haben bei Großwerten kaum Vorhersagekraft (Tetlock et al. 2008; Lopez-Lira & Tang 2023), und ohne Nachrichtenarchiv ist kein Backtest möglich.
+- CI: Live-Test und Emulator-Test prüfen den Abruf mit einem absichtlich ungültigen Schlüssel (HTTP 401, kostenlos). Mit dem Repository-Secret `ANTHROPIC_API_KEY` läuft zusätzlich eine echte Auswertung.
+
 ## Datenquellen
 | Daten | Primär | Ersatz | CI-Diagnose 27.11.2026 |
 |---|---|---|---|

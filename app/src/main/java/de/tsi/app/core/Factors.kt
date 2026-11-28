@@ -61,6 +61,11 @@ enum class Factor(
         "value", "Bewertung (Gewinnrendite)", "Gewinnrendite (1/KGV) minus Branchen-Richtwert",
         "Günstig bewertete Aktien schnitten langfristig besser ab (Basu 1977; Fama & French 1992), seit etwa 2007 aber schwach. Optional mit Ø-Gewinn mehrerer Jahre (gegen Zyklik-Fallen) und im Vergleich zur Branche.",
         false, true, 0.0, 0.03, 1.0, 0.5,
+    ),
+    NEWS(
+        "news", "Nachrichtenlage (KI-News-Radar)", "Tendenz der Schlagzeilen laut Claude, nur wenn in den letzten 24 h bewertet",
+        "Schlagzeilen sagen bei großen Aktien kaum etwas über künftige Kurse (Tetlock et al. 2008: Effekt hält etwa einen Tag; Lopez-Lira & Tang 2023: v. a. kleine Werte). Nicht im Backtest prüfbar, daher standardmäßig aus.",
+        false, false, 0.0, 1.0, 1.0, 0.0,
     );
 
     fun transform(raw: Double): Double =
@@ -160,6 +165,8 @@ object Factors {
         bench: Series?, f: Fundamentals?,
         /** Rohwert Bewertung, berechnet von [Value.compute] (NaN = nicht verfügbar) */
         valueRaw: Double = Double.NaN,
+        /** Tendenz des KI-News-Radars −2 … +2 (NaN = nicht bewertet) */
+        newsRaw: Double = Double.NaN,
     ): DoubleArray {
         val r = DoubleArray(Factor.entries.size) { Double.NaN }
         if (i >= 252) r[Factor.MOM.ordinal] = c[i - 21] / c[i - 252] - 1
@@ -178,6 +185,7 @@ object Factors {
         if (i >= tsiWarmup && i < tsi.size) r[Factor.TSI.ordinal] = tsi[i]
         if (f != null) r[Factor.QUALITY.ordinal] = f.gpa
         r[Factor.VALUE.ordinal] = valueRaw
+        r[Factor.NEWS.ordinal] = newsRaw
         return r
     }
 

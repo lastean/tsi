@@ -97,10 +97,24 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             }
         }
         item {
+            SectionCard("KI-News-Radar", "Bewertung der Schlagzeilen durch Claude (Anthropic)") {
+                ApiKeyField(vm)
+                Spacer(Modifier.height(8.dp))
+                ChipRow("Modell", de.tsi.app.core.NewsRadar.models.entries.map { it.key to it.value + if (it.key == de.tsi.app.core.NewsRadar.MODEL_OPUS) " (Standard)" else "" },
+                    s.radarModel) { v -> upd { it.copy(radarModel = v) } }
+                Text("Claude Opus 5.5: genauer, grob 1–3 Cent je Auswertung. Claude Haiku 5.5: rund 40-mal günstiger, bei feinen Einordnungen schwächer. " +
+                    "Listenpreise 11/2026, ohne Gewähr.", style = MaterialTheme.typography.labelSmall, color = C.muted)
+                Spacer(Modifier.height(6.dp))
+                Text("Gesendet werden nur Schlagzeilen, Quelle, Alter und der Firmenname, keine persönlichen Daten. " +
+                    "Ins Score fließt das Radar nur ein, wenn du oben das Gewicht „Nachrichtenlage“ über 0 stellst.",
+                    style = MaterialTheme.typography.labelSmall, color = C.muted)
+            }
+        }
+        item {
             OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth()) { Text("Alle Stellschrauben zurücksetzen") }
         }
         item {
-            Text("TSI Trends 1.2 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
+            Text("TSI Trends 1.3 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
                 style = MaterialTheme.typography.labelSmall, color = C.muted)
         }
     }
@@ -162,6 +176,29 @@ private fun <T> ChipRow(title: String?, options: List<Pair<T, String>>, selected
     if (title != null) Text(title, style = MaterialTheme.typography.bodyMedium)
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (v, label) -> FilterChip(selected = v == selected, onClick = { onSelect(v) }, label = { Text(label) }) }
+    }
+}
+
+@Composable
+private fun ApiKeyField(vm: MainViewModel) {
+    var text by remember { mutableStateOf("") }
+    val hint = vm.apiKeyHint
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Text(if (hint == null) "Kein API-Schlüssel gespeichert" else "Schlüssel gespeichert (verschlüsselt, endet auf …$hint)",
+            style = MaterialTheme.typography.bodyMedium, color = if (hint == null) C.muted else C.up)
+        OutlinedTextField(
+            value = text, onValueChange = { text = it.trim() }, singleLine = true,
+            label = { Text("Anthropic-API-Schlüssel") },
+            placeholder = { Text("sk-ant-…") },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.saveApiKey(text); text = "" }, enabled = text.length >= 10) { Text("Schlüssel speichern") }
+            if (hint != null) TextButton(onClick = { vm.clearApiKey() }) { Text("Löschen", color = C.down) }
+        }
+        Text("Einen Schlüssel erstellst du unter console.anthropic.com. Er wird im Android-Keystore verschlüsselt und nur an api.anthropic.com gesendet.",
+            style = MaterialTheme.typography.labelSmall, color = C.muted)
     }
 }
 

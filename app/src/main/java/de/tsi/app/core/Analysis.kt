@@ -32,6 +32,7 @@ class Analysis(
     val profile: Profile? = null,
     val valuation: Valuation? = null,
     val calendar: EventCalendar? = null,
+    val radar: NewsRadar.Result? = null,
 ) {
     val symbol: String get() = data.symbol
     val name: String get() = data.name
@@ -92,7 +93,7 @@ class Analysis(
     companion object {
         fun build(
             d: StockData, ctx: MarketContext, f: Fundamentals?, s: Settings,
-            profile: Profile? = null, calendar: EventCalendar? = null,
+            profile: Profile? = null, calendar: EventCalendar? = null, radar: NewsRadar.Result? = null,
         ): Analysis? {
             val c = d.series.values
             val t = d.series.times
@@ -104,10 +105,11 @@ class Analysis(
             val bench = ctx.bench(benchSym)
             val i = c.size - 1
             val valuation = Value.compute(f, c[i], profile, s)
-            val raw = Factors.raw(c, t, tsi, warm, i, bench?.series, f, valuation?.raw ?: Double.NaN)
+            val newsRaw = radar?.takeIf { it.isFresh(System.currentTimeMillis() / 1000) }?.toneValue?.toDouble() ?: Double.NaN
+            val raw = Factors.raw(c, t, tsi, warm, i, bench?.series, f, valuation?.raw ?: Double.NaN, newsRaw)
             val res = Factors.score(raw, s, ctx.stressAt(t[i], bench, s))
             return Analysis(d, tsi, sig, Ind.sma(c, 200), warm, res, f, benchSym, (c[i] / c[i - 1] - 1) * 100,
-                profile, valuation, calendar)
+                profile, valuation, calendar, radar)
         }
     }
 }

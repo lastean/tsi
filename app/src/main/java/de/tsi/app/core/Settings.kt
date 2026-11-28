@@ -28,6 +28,8 @@ data class Settings(
     val sectorRelative: Boolean = true,
     val newsOn: Boolean = true,
     val calendarOn: Boolean = true,
+    /** Modell für das KI-News-Radar (der API-Schlüssel liegt getrennt und verschlüsselt im Android-Keystore) */
+    val radarModel: String = NewsRadar.MODEL_OPUS,
 ) {
     fun weight(f: Factor): Double = weights.getOrElse(f.ordinal) { f.defaultWeight }
 
@@ -40,7 +42,7 @@ data class Settings(
         .put("tl", tsiLong).put("ts", tsiShort).put("tg", tsiSignal)
         .put("h", horizonMonths).put("y", historyYears).put("b", benchmark)
         .put("sec", useSec).put("secContact", secContact).put("fred", useFred)
-        .put("ne", normalizeEps).put("sr", sectorRelative).put("news", newsOn).put("cal", calendarOn)
+        .put("ne", normalizeEps).put("sr", sectorRelative).put("news", newsOn).put("cal", calendarOn).put("rm", radarModel)
         .toString()
 
     companion object {
@@ -70,6 +72,7 @@ data class Settings(
                     sectorRelative = o.optBoolean("sr", d.sectorRelative),
                     newsOn = o.optBoolean("news", d.newsOn),
                     calendarOn = o.optBoolean("cal", d.calendarOn),
+                    radarModel = o.optString("rm", d.radarModel).takeIf { it in NewsRadar.models.keys } ?: d.radarModel,
                 )
             } catch (e: Exception) {
                 Settings()

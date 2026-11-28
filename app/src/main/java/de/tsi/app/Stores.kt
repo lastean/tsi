@@ -3,6 +3,7 @@ package de.tsi.app
 import android.content.Context
 import de.tsi.app.core.EventCalendar
 import de.tsi.app.core.Fundamentals
+import de.tsi.app.core.NewsRadar
 import de.tsi.app.core.Profile
 import de.tsi.app.core.Sec
 import de.tsi.app.core.Settings
@@ -55,6 +56,14 @@ class Cache(context: Context) {
 
     fun calendar(symbol: String, loader: () -> EventCalendar?) =
         cached("c_$symbol", 12 * HOUR_MS, { it.toJson() }, { EventCalendar.fromJson(it) }, loader)
+
+    /** Ergebnisse des KI-News-Radars (7 Tage aufbewahrt; Alter wird in der App angezeigt). */
+    fun radarGet(symbol: String): NewsRadar.Result? = prefs.getString("r_$symbol", null)?.let { raw ->
+        runCatching { NewsRadar.Result.fromJson(JSONObject(raw)) }.getOrNull()
+            ?.takeIf { System.currentTimeMillis() / 1000 - it.createdAt < 7 * 86_400 }
+    }
+
+    fun radarPut(symbol: String, r: NewsRadar.Result) = prefs.edit().putString("r_$symbol", r.toJson().toString()).apply()
 
     fun clearFundamentals() {
         val e = prefs.edit()

@@ -60,6 +60,27 @@ def tap(nodes, pattern):
     return False
 
 
+def screen():
+    m = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
+    return (int(m.group(1)), int(m.group(2))) if m else (320, 640)
+
+
+def swipe_up():
+    w, h = screen()
+    adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.75)), str(w // 2), str(int(h * 0.30)), "300")
+    time.sleep(1.2)
+
+
+def scroll_find(pattern, swipes=10):
+    """Wischt nach oben, bis ein Element mit passendem Text sichtbar ist."""
+    for _ in range(swipes):
+        nodes = dump()
+        if any(re.search(pattern, t) for t, _ in nodes):
+            return nodes
+        swipe_up()
+    return dump()
+
+
 def crashes():
     print("\n===== ABSTURZ-PUFFER (logcat -b crash) =====")
     print(adb("logcat", "-d", "-b", "crash")[-8000:] or "(leer)")
@@ -77,7 +98,8 @@ time.sleep(35)
 n = show("Übersicht nach 43 s", limit=70)
 
 if alive():
-    if tap(n, r"^SAP SE$") or tap(n, r"Apple Inc\.") :
+    n = scroll_find(r"^SAP SE$")
+    if tap(n, r"^SAP SE$"):
         time.sleep(4)
         n = show("Detail · Analyse")
         tap(n, r"^Eckdaten$"); time.sleep(6); n = show("Detail · Eckdaten", limit=60)
@@ -86,9 +108,35 @@ if alive():
     n = show("Zurück in der Übersicht", limit=10)
     tap(n, r"^Markt$"); time.sleep(4); n = show("Markt", limit=40)
     tap(n, r"^Backtest$"); time.sleep(5); n = show("Backtest", limit=40)
-    tap(n, r"^Stellschrauben$"); time.sleep(3); n = show("Stellschrauben", limit=30)
-    tap(n, r"^Übersicht$"); time.sleep(2); n = show("Übersicht erneut", limit=5)
-    tap(n, r"Aktie hinzufügen"); time.sleep(2)
+
+    # KI-News-Radar mit absichtlich ungültigem Schlüssel: prüft SDK + R8 auf Android, Anthropic antwortet 401 (kostenlos)
+    tap(n, r"^Stellschrauben$"); time.sleep(3)
+    n = scroll_find(r"Anthropic-API-Schlüssel", swipes=25)
+    if tap(n, r"Anthropic-API-Schlüssel"):
+        time.sleep(1)
+        adb("shell", "input", "text", "sk-ant-ungueltig-smoketest")
+        time.sleep(1)
+        n = scroll_find(r"^Schlüssel speichern$", swipes=3)
+        tap(n, r"^Schlüssel speichern$"); time.sleep(2)
+        adb("shell", "input", "keyevent", "4"); time.sleep(1)
+        show("Stellschrauben · Schlüssel", limit=0)
+        print("   Schlüssel-Status:", [t for t, _ in dump() if "Schlüssel gespeichert" in t or "Kein API" in t])
+    n = dump()
+    tap(n, r"^Übersicht$"); time.sleep(2)
+    n = scroll_find(r"^SAP SE$")
+    if tap(n, r"^SAP SE$"):
+        time.sleep(3)
+        tap(dump(), r"^News$"); time.sleep(10)
+        n = show("News · vor dem Radar", limit=12)
+        if tap(n, r"Schlagzeilen mit KI bewerten"):
+            time.sleep(20)
+            n = show("News · nach dem Radar", limit=25)
+            print("   RADAR-ERGEBNIS:", [t for t, _ in n if "401" in t or "⚠" in t or "Nachrichtenlage" in t] or "(keine Meldung gefunden)")
+        adb("shell", "input", "keyevent", "4"); time.sleep(2)
+
+    n = dump()
+    tap(n, r"^Übersicht$"); time.sleep(2)
+    tap(dump(), r"Aktie hinzufügen"); time.sleep(2)
     adb("shell", "input", "text", "BASF"); time.sleep(6)
     n = show("Suche „BASF“", limit=20)
     adb("shell", "input", "keyevent", "4"); time.sleep(1)

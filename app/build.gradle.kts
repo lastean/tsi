@@ -12,8 +12,8 @@ android {
         applicationId = "de.tsi.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // Fester Schlüssel im Repo, damit neue APK-Versionen die alte ohne Deinstallation
@@ -30,7 +30,9 @@ android {
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("tsi") }
         release {
-            isMinifyEnabled = false
+            // R8 entfernt den ungenutzten Großteil des Anthropic-SDK (Jar ~47 MB); das SDK liefert eigene Regeln mit.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("tsi")
         }
     }
@@ -40,6 +42,14 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST", "META-INF/LICENSE*", "META-INF/NOTICE*",
+                "META-INF/*LICENSE*", "META-INF/*NOTICE*", "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+            )
+        }
+    }
     testOptions {
         unitTests.all {
             it.testLogging {
@@ -64,6 +74,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Offizielles Anthropic-SDK für das KI-News-Radar
+    implementation("com.anthropic:anthropic-java:3.14.0")
     testImplementation("junit:junit:4.13.2")
     // echte org.json-Implementierung für JVM-Tests (android.jar enthält nur Stubs)
     testImplementation("org.json:json:20240303")

@@ -193,6 +193,50 @@ class CoreTest {
         assertEquals("Technology", sp[0].sector)
     }
 
+    @Test fun newsRadarPromptAndParsing() {
+        val now = 1_800_000_000L
+        val items = listOf(
+            NewsItem("SAP senkt <Prognose> für 2027", "Reuters", "https://x/1", now - 3600, "Google News"),
+            NewsItem("Old news", "Yahoo", "https://x/2", now - 10 * 86_400, "Yahoo Finance"),
+        )
+        val sel = NewsRadar.selectHeadlines(items)
+        assertEquals("https://x/1", sel[0].link)
+        val prompt = NewsRadar.userPrompt("SAP SE", "SAP.DE", sel, now)
+        assertTrue(prompt.contains("[1] vor 1 Std. · Reuters · DE · SAP senkt ‹Prognose› für 2027"))
+        assertTrue("keine spitzen Klammern aus Schlagzeilen", !prompt.substringAfter("<schlagzeilen>").substringBefore("</schlagzeilen>").contains('<'))
+        assertTrue(NewsRadar.systemPrompt.contains("keine Kauf- oder Verkaufsempfehlung"))
+        @Suppress("UNCHECKED_CAST")
+        assertEquals(false, NewsRadar.schema["additionalProperties"])
+
+        val r = NewsRadar.parse("""{"tone":"negativ","risk":"hoch","confidence":"mittel","summary":"SAP senkt die Prognose.",
+            "events":[{"category":"prognose","direction":"negativ","severity":"hoch","headline":1,"note":"Prognose gesenkt"},
+                      {"category":"erfunden","direction":"seltsam","severity":"x","headline":2,"note":""}]}""")
+        assertEquals(-1, r.toneValue); assertEquals("hoch", r.risk); assertEquals(2, r.events.size)
+        assertEquals("sonstiges", r.events[1].category); assertEquals("neutral", r.events[1].direction)
+        assertEquals("mittel", NewsRadar.parse("""{"tone":"??","risk":"??"}""").risk)
+
+        val full = r.copy(model = NewsRadar.MODEL_OPUS, createdAt = now, headlines = sel, inputTokens = 1000, outputTokens = 500)
+        assertEquals(1000 / 1e6 * 4 + 500 / 1e6 * 20, full.costUsd, 1e-12)
+        val back = NewsRadar.Result.fromJson(full.toJson())
+        assertEquals(full, back)
+        assertTrue(full.isFresh(now + 3600)); assertTrue(!full.isFresh(now + 2 * 86_400))
+
+        // Request wird mit dem echten SDK gebaut (ohne Netzwerk)
+        val params = NewsRadar.buildParams(NewsRadar.MODEL_OPUS, "SAP SE", "SAP.DE", sel, now)
+        val dump = params.toString()
+        assertTrue(dump.contains("claude-opus-5-5"))
+        assertTrue(dump.contains("server-side-fallback-2026-07-01"))
+        assertTrue(!NewsRadar.buildParams(NewsRadar.MODEL_HAIKU, "SAP SE", "SAP.DE", sel, now).toString().contains("server-side-fallback"))
+    }
+
+    @Test fun newsFactorDefaultOff() {
+        val raw = DoubleArray(Factor.entries.size) { Double.NaN }
+        raw[Factor.NEWS.ordinal] = -2.0
+        assertEquals(0.0, Settings().weight(Factor.NEWS), 0.0)
+        assertTrue(Factors.score(raw, Settings(), false).score.isNaN())
+        assertTrue(Factors.score(raw, Settings().withWeight(Factor.NEWS, 1.0), false).score < -90)
+    }
+
     @Test fun treasuryCsv() {
         val csv = "Date,\"1 Mo\",\"2 Yr\",\"5 Yr\",\"10 Yr\"\n11/26/2025,4.1,3.50,3.7,4.10\n11/25/2025,4.1,3.60,3.7,4.00\n"
         val m = java.util.TreeMap<Long, Double>()

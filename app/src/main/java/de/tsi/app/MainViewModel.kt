@@ -15,6 +15,7 @@ import de.tsi.app.core.EventCalendar
 import de.tsi.app.core.Fundamentals
 import de.tsi.app.core.News
 import de.tsi.app.core.NewsItem
+import de.tsi.app.core.NewsRadar
 import de.tsi.app.core.Profile
 import de.tsi.app.core.HttpException
 import de.tsi.app.core.MarketContext
@@ -47,6 +48,12 @@ data class NewsState(
     val fetchedAt: Long = 0L,
 )
 
+data class RadarState(
+    val loading: Boolean = false,
+    val result: NewsRadar.Result? = null,
+    val error: String? = null,
+)
+
 data class Entry(
     val symbol: String,
     val name: String,
@@ -60,6 +67,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val watchStore = WatchlistStore(app)
     private val settingsStore = SettingsStore(app)
     private val cache = Cache(app)
+    private val secrets = SecretStore(app)
     private var watch = watchStore.load()
 
     var settings by mutableStateOf(settingsStore.load()); private set
@@ -76,6 +84,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var searching by mutableStateOf(false); private set
     var searchError by mutableStateOf<String?>(null); private set
     var news by mutableStateOf<Map<String, NewsState>>(emptyMap()); private set
+    var radar by mutableStateOf<Map<String, RadarState>>(
+        watch.mapNotNull { w -> cache.radarGet(w.symbol)?.let { w.symbol to RadarState(result = it) } }.toMap()
+    ); private set
+    /** Letzte vier Zeichen des gespeicherten Schlüssels (null = keiner) */
+    var apiKeyHint by mutableStateOf(secrets.load()?.takeLast(4)); private set
 
     // Rohdaten (nur auf dem Main-Thread verändert)
     private val stocks = HashMap<String, StockData>()
@@ -237,6 +250,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val f = HashMap(funds)
         val pr = HashMap(profiles)
         val cal = HashMap(calendars)
+        val rad = radar.mapValues { it.value.result }
         val errs = HashMap(errors)
         val c = ctx
         val w = watch
@@ -247,7 +261,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val a = d?.let {
                     try {
                         Analysis.build(it, c, if (s.useSec) f[item.symbol] else null, s,
-                            profile = if (s.useSec) pr[item.symbol] else null, calendar = if (s.calendarOn) cal[item.symbol] else null)
+                            profile = if (s.useSec) pr[item.symbol] else null, calendar = if (s.calendarOn) cal[item.symbol] else null,
+                        radar = rad[item.symbol])
                     } catch (e: Exception) {
                         android.util.Log.e("TSI", "Auswertung ${item.symbol} fehlgeschlagen", e)
                         buildError = e
@@ -346,6 +361,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ))
         }
     }
+
+    // ------------------------------------------------------------ KI-News-Radar
+
+    fun saveApiKey(key: String) {
+        val k = key.trim()
+        if (k.isEmpty()) return
+        secrets.save(k)
+        apiKeyHint = k.takeLast(4)
+    }
+
+    fun clearApiKey() {
+        secrets.clear()
+        apiKeyHint = null
+    }
+
+    /** Lässt die Schlagzeilen einer Aktie von Claude bewerten (nur auf ausdrücklichen Wunsch, kostet Tokens). */
+    fun analyzeNews(symbol: String, name: String) {
+        val key = secrets.load()
+        if (key.isNullOrBlank()) {
+            radar = radar + (symbol to RadarState(error = "Kein API-Schlüssel hinterlegt (Stellschrauben → KI-News-Radar)."))
+            return
+        }
+        if (radar[symbol]?.loading == true) return
+        val prev = radar[symbol]?.result
+        radar = radar + (symbol to RadarState(loading = true, result = prev))
+        val model = settings.model()
+        viewModelScope.launch(errorHandler) {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val items = news[symbol]?.items?.takeIf { it.isNotEmpty() } ?: News.forStock(symbol, name)
+                    NewsRadar.analyze(key, model, name, symbol, items)
+                }
+            }
+            r.onSuccess { res ->
+                cache.radarPut(symbol, res)
+                radar = radar + (symbol to RadarState(result = res))
+                scheduleRecompute()
+            }.onFailure { e ->
+                radar = radar + (symbol to RadarState(result = prev, error = e.message ?: friendly(e)))
+            }
+        }
+    }
+
+    private fun Settings.model() = radarModel
 
     // ------------------------------------------------------------ Suche
 

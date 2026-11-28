@@ -79,6 +79,23 @@ class LiveSmokeTest {
                 p("     Umsatz=${f.revenue} Netto=${f.netIncome} EK=${f.equity} Aktien=${f.shares} EPS-Jahre=${f.epsAnnual} Ø=${f.epsNorm} letztesQuartal=${f.lastPeriod}")
             }
         }
+        p("--- KI-News-Radar (Anthropic-SDK)")
+        val radarNews = runCatching { News.forStock("SAP.DE", "SAP SE") }.getOrDefault(emptyList())
+        step("Radar mit ungültigem Schlüssel (erwartet: 401, kostenlos)") {
+            try {
+                de.tsi.app.core.NewsRadar.analyze("sk-ant-ungueltig-ci-test", de.tsi.app.core.NewsRadar.MODEL_OPUS, "SAP SE", "SAP.DE", radarNews)
+                "unerwartet erfolgreich"
+            } catch (e: de.tsi.app.core.RadarException) {
+                p("     Meldung: ${e.message}"); if (e.message?.contains("401") != true) throw e; "ok"
+            }
+        }
+        val realKey = System.getenv("ANTHROPIC_API_KEY").orEmpty()
+        if (realKey.isBlank()) p("SKIP Radar mit echtem Schlüssel: Repository-Secret ANTHROPIC_API_KEY nicht gesetzt")
+        else step("Radar mit echtem Schlüssel (SAP)") {
+            val r = de.tsi.app.core.NewsRadar.analyze(realKey, de.tsi.app.core.NewsRadar.MODEL_OPUS, "SAP SE", "SAP.DE", radarNews)
+            p("     ${r.tone} / Risiko ${r.risk} / Sicherheit ${r.confidence} · ${r.events.size} Ereignisse · ${r.inputTokens}+${r.outputTokens} Tokens ≈ ${"%.4f".format(r.costUsd)} $ · ${r.model}")
+            p("     ${r.summary}")
+        }
         p("--- VIX und Zinsstruktur")
         val start = LocalDate.now().minusYears(5).toEpochDay()
         step("CBOE VIX") { Cboe.vix(start).also { p("     ${it.size} Werte, letzter ${it.last()}") } }

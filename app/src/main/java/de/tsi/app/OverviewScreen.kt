@@ -207,8 +207,11 @@ private fun StockCard(e: Entry, onClick: () -> Unit, onLongClick: () -> Unit) {
                             RecPill(a.rec)
                             val next = a.calendar?.nextEarnings(System.currentTimeMillis() / 1000)
                             val days = next?.let { Fmt.daysUntil(it) }
+                            val radar = a.radar?.takeIf { it.isFresh(System.currentTimeMillis() / 1000) }
                             if (days != null && days in 0L..14L) {
                                 Pill(if (days == 0L) "Zahlen heute" else "Zahlen in $days T.", C.accent, dot = false)
+                            } else if (radar != null && radar.risk == "hoch") {
+                                Pill("News-Risiko hoch", C.down)
                             } else {
                                 Text("TSI ${Fmt.signed(a.tsiNow)} · ${a.tsiState.label}", style = MaterialTheme.typography.labelSmall,
                                     color = tsiColor(a.tsiState), maxLines = 1, overflow = TextOverflow.Ellipsis)

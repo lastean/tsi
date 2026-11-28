@@ -34,6 +34,21 @@ fun recColor(r: Rec?): Color = when (r) {
     null -> C.grid
 }
 
+/** Anzeige der KI-Einstufungen. */
+object RadarUi {
+    val toneLabel = mapOf(
+        "stark_negativ" to "deutlich negativ", "negativ" to "eher negativ", "neutral" to "neutral",
+        "positiv" to "eher positiv", "stark_positiv" to "deutlich positiv",
+    )
+    fun toneColor(v: Int): Color = when {
+        v <= -2 -> Color(0xFFEF4444); v == -1 -> Color(0xFFF97316); v == 0 -> Color(0xFF94A3B8)
+        v == 1 -> Color(0xFF84CC16); else -> Color(0xFF22C55E)
+    }
+    fun riskColor(r: String): Color = when (r) { "hoch" -> Color(0xFFEF4444); "mittel" -> Color(0xFFF59E0B); else -> Color(0xFF22C55E) }
+    fun dirColor(d: String): Color = when (d) { "negativ" -> Color(0xFFEF4444); "positiv" -> Color(0xFF22C55E); else -> Color(0xFF94A3B8) }
+    fun dirArrow(d: String): String = when (d) { "negativ" -> "▼"; "positiv" -> "▲"; else -> "●" }
+}
+
 fun tsiColor(t: TsiState): Color = when (t) {
     TsiState.STRONG_UP -> Color(0xFF22C55E)
     TsiState.WEAK_UP -> Color(0xFFA3E635)
@@ -119,7 +134,11 @@ object Fmt {
 
 /** Rohwert eines Faktors verständlich formatiert. */
 fun describe(f: Factor, raw: Double): String {
-    if (raw.isNaN()) return if (f.fundamental) "keine Fundamentaldaten" else "zu wenig Historie"
+    if (raw.isNaN()) return when {
+        f == Factor.NEWS -> "nicht bewertet (Reiter News → KI-News-Radar)"
+        f.fundamental -> "keine Fundamentaldaten"
+        else -> "zu wenig Historie"
+    }
     return when (f) {
         Factor.MOM -> Fmt.frac(raw) + " in 12 Monaten"
         Factor.HIGH -> if (raw >= 0.995) "am Jahreshoch" else Fmt.num((1 - raw) * 100, 1) + " % unter dem Hoch"
@@ -129,5 +148,6 @@ fun describe(f: Factor, raw: Double): String {
         Factor.TSI -> "TSI " + Fmt.signed(raw, 1)
         Factor.QUALITY -> "Bruttogewinn/Bilanzsumme " + Fmt.num(raw, 2)
         Factor.VALUE -> Fmt.signed(raw * 100, 1) + " %-Pkt. Gewinnrendite ggü. Richtwert"
+        Factor.NEWS -> "Nachrichtenlage " + (RadarUi.toneLabel[de.tsi.app.core.NewsRadar.toneScale.getOrNull(raw.toInt() + 2)] ?: Fmt.signed(raw, 0))
     }
 }
