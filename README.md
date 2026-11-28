@@ -62,6 +62,13 @@ Ziel: Aktien abseits der großen Indexwerte finden, die man nicht ohnehin auf de
 
 Grenzen: Survivorship-Bias (heutige Indexmitglieder), nur ~1 Jahr Rückblick, keine Liquiditäts-/Spread-Daten, Namensabgleich kann irren.
 
+## ISIN/WKN und Trade Republic (ab 1.7)
+Detailansicht und aufgeklappte Top-Potential-Karten zeigen ISIN und WKN (onvista-Suche, Zuordnung über Kürzel + Namen,
+ISIN-Prüfziffer geprüft, 180 Tage zwischengespeichert; antippen = kopieren). „Trade Republic ↗“ kopiert die ISIN und gibt die
+Web-App-Adresse `app.traderepublic.com/instrument/<ISIN>` gezielt an die Trade-Republic-App; kennt die App die Adresse nicht,
+wird sie normal gestartet (ISIN in der Suche einfügen), ohne App öffnet die Web-App im Browser. Trade Republic veröffentlicht
+keine Deeplinks für einzelne Aktien – ob die App direkt die Aktie zeigt, ist ungeprüft.
+
 ## Datenquellen
 | Daten | Primär | Ersatz | CI-Diagnose 27.11.2026 |
 |---|---|---|---|

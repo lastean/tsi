@@ -65,6 +65,7 @@ fun DetailScreen(a: Analysis, vm: MainViewModel, onBack: () -> Unit, onDelete: (
                     Text(Fmt.score(a.score), fontWeight = FontWeight.Bold, color = color)
                 }
             }
+            IdsRow(vm, a.symbol, a.name, Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp))
             TabRow(selectedTabIndex = tab, containerColor = C.bg, contentColor = C.accent) {
                 listOf("Analyse", "Eckdaten", "News").forEachIndexed { i, t ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })

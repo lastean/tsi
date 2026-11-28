@@ -28,6 +28,8 @@ import de.tsi.app.core.Macro
 import de.tsi.app.core.Prices
 import de.tsi.app.core.Sec
 import de.tsi.app.core.Yahoo
+import de.tsi.app.core.Ids
+import de.tsi.app.core.SecurityIds
 import de.tsi.app.core.Candidate
 import de.tsi.app.core.Discovery
 import de.tsi.app.core.Horizon
@@ -66,6 +68,8 @@ data class RadarState(
     val result: NewsRadar.Result? = null,
     val error: String? = null,
 )
+
+data class IdsState(val loading: Boolean = false, val ids: SecurityIds? = null, val error: String? = null, val done: Boolean = false)
 
 data class ReportsState(
     val loading: Boolean = false,
@@ -152,6 +156,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var reportStates by mutableStateOf<Map<Region, ReportsState>>(emptyMap()); private set
     var enriching by mutableStateOf<Region?>(null); private set
     var potNote by mutableStateOf<String?>(null); private set
+    var ids by mutableStateOf<Map<String, IdsState>>(emptyMap()); private set
     private val scanJobs = HashMap<Region, Job>()
     private val reportJobs = HashMap<Region, Job>()
     private val enrichedAt = HashMap<Region, Long>()
@@ -508,6 +513,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun Settings.model() = radarModel
+
+    // ------------------------------------------------------------ ISIN/WKN
+
+    /** Lädt ISIN und WKN bei Bedarf (zwischengespeichert, 180 Tage). */
+    fun loadIds(symbol: String, name: String) {
+        val cur = ids[symbol]
+        if (cur != null && (cur.loading || cur.done)) return
+        ids = ids + (symbol to IdsState(loading = true))
+        viewModelScope.launch(errorHandler) {
+            val r = withContext(Dispatchers.IO) { runCatching { cache.ids(symbol) { Ids.lookup(symbol, name) } } }
+            ids = ids + (symbol to r.fold({ IdsState(ids = it, done = true) }, { IdsState(error = friendly(it)) }))
+        }
+    }
 
     // ------------------------------------------------------------ Top Potential
 

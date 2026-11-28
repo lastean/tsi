@@ -8,6 +8,7 @@ import de.tsi.app.core.NewsRadar
 import de.tsi.app.core.Region
 import de.tsi.app.core.Reports
 import de.tsi.app.core.ScanResult
+import de.tsi.app.core.SecurityIds
 import de.tsi.app.core.Profile
 import de.tsi.app.core.Sec
 import de.tsi.app.core.Settings
@@ -57,6 +58,10 @@ class Cache(context: Context) {
 
     fun profile(symbol: String, loader: () -> Profile?) =
         cached("p_$symbol", 14 * DAY_MS, { it.toJson() }, { Profile.fromJson(it) }, loader)
+
+    /** ISIN/WKN ändern sich praktisch nie: 180 Tage */
+    fun ids(symbol: String, loader: () -> SecurityIds?) =
+        cached("id_$symbol", 180 * DAY_MS, { it.toJson() }, { SecurityIds.fromJson(it) }, loader)
 
     fun calendar(symbol: String, loader: () -> EventCalendar?) =
         cached("c_$symbol", 12 * HOUR_MS, { it.toJson() }, { EventCalendar.fromJson(it) }, loader)

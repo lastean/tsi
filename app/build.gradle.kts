@@ -12,8 +12,8 @@ android {
         applicationId = "de.tsi.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
 
     // Fester Schlüssel im Repo, damit neue APK-Versionen die alte ohne Deinstallation

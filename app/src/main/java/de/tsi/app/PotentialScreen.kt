@@ -62,7 +62,7 @@ fun PotentialScreen(vm: MainViewModel, onOpen: (String) -> Unit, modifier: Modif
                     if (withF > 0 && i == 0) GroupLabel("Vorauswahl mit Qualität und Bewertung")
                     if (withF > 0 && i == withF) GroupLabel("Ohne Fundamentaldaten (nur Kursfaktoren)")
                     PotCard(
-                        rank = i + 1, row = row, horizon = vm.potHorizon, expanded = open == row.c.symbol,
+                        vm = vm, rank = i + 1, row = row, horizon = vm.potHorizon, expanded = open == row.c.symbol,
                         loaded = vm.entries.find { it.symbol == row.c.symbol }?.analysis != null,
                         onToggle = { open = if (open == row.c.symbol) null else row.c.symbol },
                         onAdd = { vm.add(row.c.symbol, row.e.name) },
@@ -244,7 +244,7 @@ private fun driver(p: Part, e: UEntry): String = when (p.factor) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PotCard(
-    rank: Int, row: PotRow, horizon: Horizon, expanded: Boolean, loaded: Boolean,
+    vm: MainViewModel, rank: Int, row: PotRow, horizon: Horizon, expanded: Boolean, loaded: Boolean,
     onToggle: () -> Unit, onAdd: () -> Unit, onOpen: () -> Unit,
 ) {
     val c = row.c
@@ -317,7 +317,9 @@ private fun PotCard(
                     Text("Zuordnung per Namensabgleich; Fehltreffer sind möglich. ↑/↓ = grob erkannte Richtung einer Analystenstimme.",
                         style = MaterialTheme.typography.labelSmall, color = C.muted)
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+                IdsRow(vm, c.symbol, e.name)
+                Spacer(Modifier.height(6.dp))
                 if (!row.inWatch) {
                     Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("Zur Watchlist hinzufügen") }
                     Text("Dort gibt es die volle Analyse mit deinen Stellschrauben, Eckdaten, News und KI-Einschätzung.",

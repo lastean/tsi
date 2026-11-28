@@ -3,6 +3,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Android 11+: Trade Republic muss sichtbar sein, um die App gezielt zu öffnen -->
+    <queries>
+        <package android:name="de.traderepublic.app" />
+    </queries>
+
     <application
         android:name=".TsiApp"
         android:allowBackup="true"
