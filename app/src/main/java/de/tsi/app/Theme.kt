@@ -47,6 +47,15 @@ object RadarUi {
     fun riskColor(r: String): Color = when (r) { "hoch" -> Color(0xFFEF4444); "mittel" -> Color(0xFFF59E0B); else -> Color(0xFF22C55E) }
     fun dirColor(d: String): Color = when (d) { "negativ" -> Color(0xFFEF4444); "positiv" -> Color(0xFF22C55E); else -> Color(0xFF94A3B8) }
     fun dirArrow(d: String): String = when (d) { "negativ" -> "▼"; "positiv" -> "▲"; else -> "●" }
+    fun actionColor(a: String): Color = when (a) {
+        "kaufen", "aufstocken" -> Color(0xFF22C55E)
+        "abwarten", "halten" -> Color(0xFF38BDF8)
+        "nicht_kaufen", "reduzieren" -> Color(0xFFF97316)
+        "verkaufen" -> Color(0xFFEF4444)
+        else -> Color(0xFF94A3B8)
+    }
+    fun newLabel(a: String) = de.tsi.app.core.NewsRadar.newPositions[a] ?: a
+    fun heldLabel(a: String) = de.tsi.app.core.NewsRadar.heldPositions[a] ?: a
 }
 
 fun tsiColor(t: TsiState): Color = when (t) {
@@ -135,7 +144,7 @@ object Fmt {
 /** Rohwert eines Faktors verständlich formatiert. */
 fun describe(f: Factor, raw: Double): String {
     if (raw.isNaN()) return when {
-        f == Factor.NEWS -> "nicht bewertet (Reiter News → KI-News-Radar)"
+        f == Factor.NEWS -> "nicht bewertet (Reiter Analyse → KI-Einschätzung)"
         f.fundamental -> "keine Fundamentaldaten"
         else -> "zu wenig Historie"
     }

@@ -28,7 +28,10 @@ Releases → „TSI Trends – neueste APK“ → `TSI-Trends.apk` (wird bei jed
 Abbildung je Faktor: `s = tanh(richtung · (roh − zentrum) / skala)`; Score = `100 · Σ wᵢ mᵢ sᵢ / Σ wᵢ`.
 Marktfilter: Index unter SMA₂₀₀ oder VIX > Schwelle → Trendfaktoren × Dämpfung (Daniel & Moskowitz 2016; Barroso & Santa-Clara 2015).
 
-## KI-News-Radar (ab 1.3)
+## KI-Einschätzung (ab 1.5, vorher KI-News-Radar)
+Claude bekommt Schlagzeilen **und** alle Kennzahlen der App (Kurs, Trend, Score mit Faktoren, Bewertung, Fundamentaldaten, Dividende, Termine, Marktumfeld, Backtest-Ergebnis) und gibt eine begründete Einschätzung für 3–6 Monate ab: **Neueinstieg** (kaufen / abwarten / nicht kaufen) und **im Depot** (aufstocken / halten / reduzieren / verkaufen), mit 3–6 belegten Begründungen, Gegenargumenten und einem Hinweis, worauf zu achten ist. Der Prompt verlangt Zurückhaltung bei gemischten Signalen. Ergebnis im Reiter Analyse und als Kurzzeile in der Übersicht; „Alle einschätzen“ mit Kostenschätzung und Rückfrage.
+
+### Grundlagen (KI-News-Radar, ab 1.3)
 Im Reiter **News** einer Aktie bewertet Claude (Anthropic) auf Knopfdruck bis zu 25 Schlagzeilen: Nachrichtenlage (−2 … +2), Risiko (niedrig/mittel/hoch), erkannte Ereignisse mit Verweis auf die Schlagzeile, Zusammenfassung und Sicherheit der Einschätzung.
 
 - Eigener Anthropic-API-Schlüssel nötig (Stellschrauben → KI-News-Radar); er wird mit einem Schlüssel aus dem Android-Keystore AES-GCM-verschlüsselt gespeichert.

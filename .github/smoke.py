@@ -71,6 +71,16 @@ def swipe_up():
     time.sleep(1.2)
 
 
+def ime_shown():
+    return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
+
+
+def hide_ime():
+    """Tastatur schließen, ohne versehentlich eine Seite zurückzugehen."""
+    if ime_shown():
+        adb("shell", "input", "keyevent", "4"); time.sleep(1)
+
+
 def scroll_find(pattern, swipes=10):
     """Wischt nach oben, bis ein Element mit passendem Text sichtbar ist."""
     for _ in range(swipes):
@@ -113,12 +123,14 @@ if alive():
     tap(n, r"^Stellschrauben$"); time.sleep(3)
     n = scroll_find(r"Anthropic-API-Schlüssel", swipes=25)
     if tap(n, r"Anthropic-API-Schlüssel"):
-        time.sleep(1)
+        time.sleep(1.5)
+        if not ime_shown():  # Fokus nicht erhalten: noch einmal tippen
+            tap(dump(), r"Anthropic-API-Schlüssel"); time.sleep(1.5)
         adb("shell", "input", "text", "sk-ant-ungueltig-smoketest")
         time.sleep(1)
+        hide_ime()
         n = scroll_find(r"^Schlüssel speichern$", swipes=3)
         tap(n, r"^Schlüssel speichern$"); time.sleep(2)
-        adb("shell", "input", "keyevent", "4"); time.sleep(1)
         show("Stellschrauben · Schlüssel", limit=0)
         print("   Schlüssel-Status:", [t for t, _ in dump() if "Schlüssel gespeichert" in t or "Kein API" in t])
         # QR-Anzeige: Emulator hat keine Bildschirmsperre -> erwartet Hinweis statt QR-Code
@@ -143,15 +155,16 @@ if alive():
                 adb("shell", "input", "keyevent", "4"); time.sleep(2)  # Scanner-Ansicht schließen
     n = dump()
     tap(n, r"^Übersicht$"); time.sleep(2)
+    n = show("Übersicht · KI-Karte", limit=14)
+    print("   KI-KARTE:", [t for t, _ in n if "KI-Einschätzung" in t or "einschätzen" in t or "eingeschätzt" in t] or "(nicht sichtbar)")
     n = scroll_find(r"^SAP SE$")
     if tap(n, r"^SAP SE$"):
-        time.sleep(3)
-        tap(dump(), r"^News$"); time.sleep(10)
-        n = show("News · vor dem Radar", limit=12)
-        if tap(n, r"Schlagzeilen mit KI bewerten"):
-            time.sleep(20)
-            n = show("News · nach dem Radar", limit=25)
-            print("   RADAR-ERGEBNIS:", [t for t, _ in n if "401" in t or "⚠" in t or "Nachrichtenlage" in t] or "(keine Meldung gefunden)")
+        time.sleep(4)
+        n = scroll_find(r"^Mit KI einschätzen$", swipes=4)
+        if tap(n, r"^Mit KI einschätzen$"):
+            time.sleep(25)
+            n = scroll_find(r"⚠|Neueinstieg", swipes=2)
+            print("   KI-ERGEBNIS:", [t for t, _ in n if "401" in t or "⚠" in t or "Neueinstieg" in t] or "(keine Meldung gefunden)")
         adb("shell", "input", "keyevent", "4"); time.sleep(2)
 
     n = dump()

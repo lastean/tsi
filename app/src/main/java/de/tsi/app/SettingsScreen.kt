@@ -97,16 +97,16 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             }
         }
         item {
-            SectionCard("KI-News-Radar", "Bewertung der Schlagzeilen durch Claude (Anthropic)") {
+            SectionCard("KI-Einschätzung", "Claude (Anthropic) wertet Schlagzeilen, Kennzahlen und Termine aus") {
                 ApiKeyField(vm)
                 Spacer(Modifier.height(8.dp))
                 ChipRow("Modell", de.tsi.app.core.NewsRadar.models.entries.map { it.key to it.value + if (it.key == de.tsi.app.core.NewsRadar.MODEL_OPUS) " (Standard)" else "" },
                     s.radarModel) { v -> upd { it.copy(radarModel = v) } }
-                Text("Claude Opus 5.5: genauer, grob 1–3 Cent je Auswertung. Claude Haiku 5.5: rund 40-mal günstiger, bei feinen Einordnungen schwächer. " +
+                Text("Claude Opus 5.5: genauer, grob 2–5 Cent je Aktie. Claude Haiku 5.5: rund 40-mal günstiger, bei feinen Abwägungen schwächer. " +
                     "Listenpreise 11/2026, ohne Gewähr.", style = MaterialTheme.typography.labelSmall, color = C.muted)
                 Spacer(Modifier.height(6.dp))
-                Text("Gesendet werden nur Schlagzeilen, Quelle, Alter und der Firmenname, keine persönlichen Daten. " +
-                    "Ins Score fließt das Radar nur ein, wenn du oben das Gewicht „Nachrichtenlage“ über 0 stellst.",
+                Text("Gesendet werden Schlagzeilen, Kennzahlen, Termine und der Firmenname, keine persönlichen Daten. " +
+                    "In den Score fließt nur die Nachrichtenlage ein, und nur wenn du oben das Gewicht „Nachrichtenlage“ über 0 stellst.",
                     style = MaterialTheme.typography.labelSmall, color = C.muted)
             }
         }
@@ -114,7 +114,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth()) { Text("Alle Stellschrauben zurücksetzen") }
         }
         item {
-            Text("TSI Trends 1.4 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
+            Text("TSI Trends 1.5 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
                 style = MaterialTheme.typography.labelSmall, color = C.muted)
         }
     }

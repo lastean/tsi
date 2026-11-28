@@ -51,6 +51,7 @@ fun OverviewScreen(vm: MainViewModel, onOpen: (String) -> Unit, modifier: Modifi
             modifier = Modifier.fillMaxSize(),
         ) {
             item { SummaryCard(vm.entries) }
+            item { AiCard(vm) }
             item { UpcomingCard(vm.entries, onOpen) }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -126,6 +127,50 @@ private fun SummaryCard(entries: List<Entry>) {
     }
 }
 
+/** Stand der KI-Einschätzungen und „Alle bewerten“ (mit Kostenschätzung und Rückfrage). */
+@Composable
+private fun AiCard(vm: MainViewModel) {
+    val now = System.currentTimeMillis() / 1000
+    val withData = vm.entries.filter { it.analysis != null }
+    if (withData.isEmpty()) return
+    val fresh = withData.count { e -> vm.radar[e.symbol]?.result?.let { it.rec != null && it.isFresh(now) } == true }
+    var confirm by remember { mutableStateOf(false) }
+    SectionCard("KI-Einschätzung", "$fresh von ${withData.size} Aktien in den letzten 24 Stunden eingeschätzt") {
+        val b = vm.batch
+        when {
+            vm.apiKeyHint == null -> Text("Für KI-Einschätzungen einen Anthropic-API-Schlüssel unter Stellschrauben eintragen.",
+                style = MaterialTheme.typography.bodySmall, color = C.muted)
+            b != null -> {
+                LinearProgressIndicator(progress = { if (b.second == 0) 0f else b.first.toFloat() / b.second }, modifier = Modifier.fillMaxWidth())
+                Text("Claude schätzt ${b.first} von ${b.second} Aktien ein …", style = MaterialTheme.typography.bodySmall, color = C.muted,
+                    modifier = Modifier.padding(top = 6.dp))
+            }
+            else -> {
+                val n = vm.batchCandidates().size
+                if (n == 0) Text("Alle Aktien sind aktuell eingeschätzt (jünger als 6 Stunden).", style = MaterialTheme.typography.bodySmall, color = C.muted)
+                else Button(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("$n Aktien einschätzen (≈ ${Fmt.num(n * vm.costPerStockUsd(), 2)} $)")
+                }
+            }
+        }
+    }
+    if (confirm) {
+        val n = vm.batchCandidates().size
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("$n Aktien mit KI einschätzen?") },
+            text = {
+                Text("Es werden Kennzahlen, Termine, Schlagzeilen und Firmennamen an Anthropic gesendet. " +
+                    "Geschätzte Kosten: ≈ ${Fmt.num(n * vm.costPerStockUsd(), 2)} $ über dein Anthropic-Konto. " +
+                    "Aktien mit einer Einschätzung, die jünger als 6 Stunden ist, werden übersprungen.")
+            },
+            confirmButton = { TextButton(onClick = { confirm = false; vm.analyzeAll() }) { Text("Einschätzen") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } },
+            containerColor = C.cardHi,
+        )
+    }
+}
+
 /** Anstehende Quartalszahlen und Ex-Dividenden-Tage der nächsten 45 Tage (nur von Yahoo gelieferte Termine). */
 @Composable
 private fun UpcomingCard(entries: List<Entry>, onOpen: (String) -> Unit) {
@@ -191,6 +236,7 @@ private fun StockCard(e: Entry, onClick: () -> Unit, onLongClick: () -> Unit) {
                 when {
                     a != null -> {
                         Spacer(Modifier.height(6.dp))
+                        AiLine(a)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(Fmt.price(a.price, a.currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -228,5 +274,21 @@ private fun StockCard(e: Entry, onClick: () -> Unit, onLongClick: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Kurzfassung der letzten KI-Einschätzung in der Aktienkarte. */
+@Composable
+private fun AiLine(a: de.tsi.app.core.Analysis) {
+    val r = a.radar ?: return
+    val rec = r.rec ?: return
+    val now = System.currentTimeMillis() / 1000
+    Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("KI: " + RadarUi.newLabel(rec.newPosition), RadarUi.actionColor(rec.newPosition))
+        Text(
+            "Im Depot: ${RadarUi.heldLabel(rec.existingPosition)} · ${Fmt.since(r.createdAt)}" + if (!r.isFresh(now)) " (veraltet)" else "",
+            style = MaterialTheme.typography.labelSmall, color = if (r.isFresh(now)) C.muted else C.warn,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }

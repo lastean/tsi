@@ -101,7 +101,7 @@ fun KeyQrDialog(key: String, onClose: () -> Unit) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Mit dem neuen Gerät scannen", color = Color.Black, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium)
-                Text("Stellschrauben → KI-News-Radar → QR-Code scannen", color = Color.DarkGray,
+                Text("Stellschrauben → KI-Einschätzung → QR-Code scannen", color = Color.DarkGray,
                     style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
                 Canvas(Modifier.size(260.dp)) {

@@ -75,7 +75,7 @@ fun DetailScreen(a: Analysis, vm: MainViewModel, onBack: () -> Unit, onDelete: (
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (tab) {
-                    0 -> AnalysisTab(a)
+                    0 -> AnalysisTab(a, vm)
                     1 -> FactsTab(a)
                     else -> NewsTab(a, vm)
                 }
@@ -88,7 +88,7 @@ fun DetailScreen(a: Analysis, vm: MainViewModel, onBack: () -> Unit, onDelete: (
 // ------------------------------------------------------------------ Analyse
 
 @Composable
-private fun AnalysisTab(a: Analysis) {
+private fun AnalysisTab(a: Analysis, vm: MainViewModel) {
     val ranges = listOf("3 M" to 63, "6 M" to 126, "1 J" to 252, "Max" to Int.MAX_VALUE)
     var rangeIdx by rememberSaveable { mutableIntStateOf(1) }
     var sel by remember { mutableStateOf<Int?>(null) }
@@ -124,6 +124,7 @@ private fun AnalysisTab(a: Analysis) {
             Pill("Stressphase: Trendfaktoren gedämpft", C.warn)
         }
     }
+    RadarCard(a, vm)
     SectionCard("Woraus sich der Score ergibt", "Balken = Beitrag je Faktor von −1 bis +1") {
         a.result.parts.forEach { FactorRow(it) }
     }
@@ -234,38 +235,77 @@ private fun RadarCard(a: Analysis, vm: MainViewModel) {
     val key = a.data.symbol
     val st = vm.radar[key] ?: RadarState()
     val r = st.result
+    val rec = r?.rec
     val uri = LocalUriHandler.current
     val now = System.currentTimeMillis() / 1000
-    SectionCard("KI-News-Radar", "Claude ordnet die Schlagzeilen ein · keine Kursprognose, keine Anlageberatung") {
+    fun openHeadline(n: Int) { r?.headlines?.getOrNull(n - 1)?.let { runCatching { uri.openUri(it.link) } } }
+    SectionCard("KI-Einschätzung", "Claude wertet Schlagzeilen, Kennzahlen, Termine und Score aus") {
         if (vm.apiKeyHint == null) {
-            Text("Für das Radar wird ein eigener Anthropic-API-Schlüssel benötigt. Eintragen unter Stellschrauben → KI-News-Radar. " +
+            Text("Dafür wird ein eigener Anthropic-API-Schlüssel benötigt: Stellschrauben → KI-Einschätzung. " +
                 "Die Kosten laufen über dein Anthropic-Konto.", style = MaterialTheme.typography.bodySmall, color = C.muted)
         }
+        if (rec != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionTile("Neueinstieg", RadarUi.newLabel(rec.newPosition), RadarUi.actionColor(rec.newPosition), Modifier.weight(1f))
+                ActionTile("Im Depot", RadarUi.heldLabel(rec.existingPosition), RadarUi.actionColor(rec.existingPosition), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         if (r != null) {
+            Text(r.summary, style = MaterialTheme.typography.bodyMedium)
+            if (rec != null && rec.reasons.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text("Begründung", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                rec.reasons.forEach { re ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = re.headline > 0) { openHeadline(re.headline) }
+                            .padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(RadarUi.dirArrow(re.direction), color = RadarUi.dirColor(re.direction), modifier = Modifier.width(20.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text((de.tsi.app.core.NewsRadar.bases[re.basis] ?: re.basis) + if (re.headline > 0) " · Schlagzeile [${re.headline}]" else "",
+                                style = MaterialTheme.typography.labelSmall, color = if (re.headline > 0) C.accent else C.muted)
+                            Text(re.text, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (rec != null && rec.counterpoints.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Dagegen spricht", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                rec.counterpoints.forEach { Bullet(it) }
+            }
+            if (rec != null && rec.watch.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Beobachten", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(rec.watch, style = MaterialTheme.typography.bodySmall)
+            }
+            if (rec == null) {
+                Text("Ältere Auswertung ohne Handlungseinschätzung. Bitte neu einschätzen.", style = MaterialTheme.typography.labelSmall, color = C.warn)
+            }
+
+            Spacer(Modifier.height(12.dp))
             val tv = r.toneValue
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Nachrichtenlage " + (RadarUi.toneLabel[r.tone] ?: r.tone), RadarUi.toneColor(tv))
+                Pill("Nachrichten " + (RadarUi.toneLabel[r.tone] ?: r.tone), RadarUi.toneColor(tv))
                 Pill("Risiko " + r.risk, RadarUi.riskColor(r.risk))
             }
-            Spacer(Modifier.height(8.dp))
-            DivergingBar(tv / 2.0, Modifier.fillMaxWidth().height(10.dp))
-            Spacer(Modifier.height(10.dp))
-            Text(r.summary, style = MaterialTheme.typography.bodyMedium)
             if (r.events.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text("Erkannte Ereignisse", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
                 r.events.forEach { e ->
                     val h = r.headlines.getOrNull(e.headline - 1)
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = h != null) { h?.let { runCatching { uri.openUri(it.link) } } }
-                            .padding(vertical = 6.dp),
+                            .clickable(enabled = h != null) { openHeadline(e.headline) }
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Text(RadarUi.dirArrow(e.direction), color = RadarUi.dirColor(e.direction), modifier = Modifier.width(20.dp))
                         Column(Modifier.weight(1f)) {
                             Text((de.tsi.app.core.NewsRadar.categories[e.category] ?: e.category) + " · Gewicht " + e.severity,
-                                style = MaterialTheme.typography.labelMedium, color = C.muted)
+                                style = MaterialTheme.typography.labelSmall, color = C.muted)
                             Text(e.note, style = MaterialTheme.typography.bodySmall)
                             h?.let { Text("[${e.headline}] ${it.title}", style = MaterialTheme.typography.labelSmall, color = C.accent, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         }
@@ -280,11 +320,11 @@ private fun RadarCard(a: Analysis, vm: MainViewModel) {
                     Fmt.since(r.createdAt),
                     "${r.headlines.size} Schlagzeilen",
                     "Sicherheit ${r.confidence}",
-                    if (cost.isNaN()) "" else "≈ ${Fmt.num(cost, 3)} $ (${r.inputTokens} + ${r.outputTokens} Tokens)",
+                    if (cost.isNaN()) "" else "≈ ${Fmt.num(cost, 3)} $",
                 ).filter { it.isNotBlank() }.joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall, color = C.muted,
             )
-            if (!r.isFresh(now)) Text("Älter als 24 Stunden: fließt nicht in den Score ein.", style = MaterialTheme.typography.labelSmall, color = C.warn)
+            if (!r.isFresh(now)) Text("Älter als 24 Stunden – Kurse und Nachrichten haben sich womöglich geändert.", style = MaterialTheme.typography.labelSmall, color = C.warn)
         }
         st.error?.let {
             Spacer(Modifier.height(6.dp))
@@ -295,18 +335,26 @@ private fun RadarCard(a: Analysis, vm: MainViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("Claude wertet die Schlagzeilen aus …", style = MaterialTheme.typography.bodySmall, color = C.muted)
+                Text("Claude wertet Schlagzeilen und Kennzahlen aus …", style = MaterialTheme.typography.bodySmall, color = C.muted)
             }
         } else {
             Button(onClick = { vm.analyzeNews(key, a.name) }, enabled = vm.apiKeyHint != null, modifier = Modifier.fillMaxWidth()) {
-                Text(if (r == null) "Schlagzeilen mit KI bewerten" else "Neu bewerten")
+                Text(if (r == null) "Mit KI einschätzen" else "Neu einschätzen")
             }
-            Text(
-                "Sendet bis zu ${de.tsi.app.core.NewsRadar.MAX_HEADLINES} Schlagzeilen und den Firmennamen an Anthropic. " +
-                    "Kosten je Auswertung grob 1–3 Cent mit Claude Opus 5.5, mit Claude Haiku 5.5 deutlich weniger.",
-                style = MaterialTheme.typography.labelSmall, color = C.muted, modifier = Modifier.padding(top = 4.dp),
-            )
         }
+        Text(
+            "KI-Einschätzung auf Basis der App-Daten, keine Anlageberatung. Sie kennt weder dein Depot noch deine Ziele oder Steuern. " +
+                "Schlagzeilen und Kennzahlen sagen Kurse laut Forschung nur schwach voraus. Gesendet werden Kennzahlen, Schlagzeilen und Firmenname an Anthropic.",
+            style = MaterialTheme.typography.labelSmall, color = C.muted, modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun ActionTile(title: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.14f)).padding(12.dp)) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = C.muted)
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color)
     }
 }
 
@@ -322,7 +370,8 @@ private fun NewsTab(a: Analysis, vm: MainViewModel) {
     }
     val st = vm.news[key] ?: NewsState(loading = true)
     val uri = LocalUriHandler.current
-    RadarCard(a, vm)
+    Text("Die KI-Einschätzung zu diesen Schlagzeilen findest du im Reiter „Analyse“; dort öffnet ein Tipp auf eine Begründung die zugehörige Meldung.",
+        style = MaterialTheme.typography.labelSmall, color = C.muted)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Schlagzeilen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (st.loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)

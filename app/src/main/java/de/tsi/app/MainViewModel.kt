@@ -17,6 +17,7 @@ import de.tsi.app.core.News
 import de.tsi.app.core.NewsItem
 import de.tsi.app.core.NewsRadar
 import de.tsi.app.core.Profile
+import de.tsi.app.core.RadarContext
 import de.tsi.app.core.HttpException
 import de.tsi.app.core.MarketContext
 import de.tsi.app.core.MarketView
@@ -87,6 +88,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var radar by mutableStateOf<Map<String, RadarState>>(
         watch.mapNotNull { w -> cache.radarGet(w.symbol)?.let { w.symbol to RadarState(result = it) } }.toMap()
     ); private set
+    /** Fortschritt von „Alle bewerten“: (fertig, gesamt), null = läuft nicht */
+    var batch by mutableStateOf<Pair<Int, Int>?>(null); private set
     /** Letzte vier Zeichen des gespeicherten Schlüssels (null = keiner) */
     var apiKeyHint by mutableStateOf(secrets.load()?.takeLast(4)); private set
 
@@ -379,32 +382,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         apiKeyHint = null
     }
 
-    /** Lässt die Schlagzeilen einer Aktie von Claude bewerten (nur auf ausdrücklichen Wunsch, kostet Tokens). */
+    /** KI-Einschätzung einer Aktie (nur auf ausdrücklichen Wunsch, kostet Tokens). */
     fun analyzeNews(symbol: String, name: String) {
         val key = secrets.load()
         if (key.isNullOrBlank()) {
-            radar = radar + (symbol to RadarState(error = "Kein API-Schlüssel hinterlegt (Stellschrauben → KI-News-Radar)."))
+            radar = radar + (symbol to RadarState(error = "Kein API-Schlüssel hinterlegt (Stellschrauben → KI-Einschätzung)."))
             return
         }
         if (radar[symbol]?.loading == true) return
+        viewModelScope.launch(errorHandler) {
+            if (runOne(symbol, name, key, settings.model())) scheduleRecompute()
+        }
+    }
+
+    /** Aktien, deren Einschätzung fehlt, älter als 6 Stunden ist oder noch keine Empfehlung enthält. */
+    fun batchCandidates(): List<Entry> {
+        val now = System.currentTimeMillis() / 1000
+        return entries.filter { e ->
+            e.analysis != null && radar[e.symbol]?.result?.let { it.rec != null && it.isFresh(now, 6 * 3600L) } != true
+        }
+    }
+
+    /** Grobe Kostenschätzung je Aktie in US-$ (aus bisherigen Auswertungen, sonst Erfahrungswert). */
+    fun costPerStockUsd(): Double {
+        val m = settings.model()
+        val seen = radar.values.mapNotNull { it.result }.filter { it.model == m && it.rec != null && !it.costUsd.isNaN() }.map { it.costUsd }
+        return if (seen.isNotEmpty()) seen.average() else if (m == NewsRadar.MODEL_HAIKU) 0.002 else 0.04
+    }
+
+    fun analyzeAll() {
+        val key = secrets.load() ?: return
+        if (batch != null) return
+        val list = batchCandidates()
+        if (list.isEmpty()) return
+        val model = settings.model()
+        batch = 0 to list.size
+        viewModelScope.launch(errorHandler) {
+            val sem = Semaphore(2)
+            list.map { e ->
+                async {
+                    sem.withPermit { runOne(e.symbol, e.name, key, model) }
+                    batch = batch?.let { (d, t) -> (d + 1) to t }
+                }
+            }.awaitAll()
+            batch = null
+            scheduleRecompute()
+        }
+    }
+
+    /** Eine Auswertung inklusive Kennzahlen-Kontext; true bei Erfolg. */
+    private suspend fun runOne(symbol: String, name: String, key: String, model: String): Boolean {
         val prev = radar[symbol]?.result
         radar = radar + (symbol to RadarState(loading = true, result = prev))
-        val model = settings.model()
-        viewModelScope.launch(errorHandler) {
-            val r = withContext(Dispatchers.IO) {
-                runCatching {
-                    val items = news[symbol]?.items?.takeIf { it.isNotEmpty() } ?: News.forStock(symbol, name)
-                    NewsRadar.analyze(key, model, name, symbol, items)
-                }
-            }
-            r.onSuccess { res ->
-                cache.radarPut(symbol, res)
-                radar = radar + (symbol to RadarState(result = res))
-                scheduleRecompute()
-            }.onFailure { e ->
-                radar = radar + (symbol to RadarState(result = prev, error = e.message ?: friendly(e)))
+        val analysis = entries.find { it.symbol == symbol }?.analysis
+        val bt = backtest
+        val cachedNews = news[symbol]?.items
+        val r = withContext(Dispatchers.IO) {
+            runCatching {
+                val context = analysis?.let { RadarContext.text(it, bt) } ?: ""
+                val items = cachedNews?.takeIf { it.isNotEmpty() } ?: runCatching { News.forStock(symbol, name) }.getOrDefault(emptyList())
+                NewsRadar.analyze(key, model, name, symbol, items, context)
             }
         }
+        return r.fold(
+            { res ->
+                cache.radarPut(symbol, res)
+                radar = radar + (symbol to RadarState(result = res))
+                true
+            },
+            { e ->
+                radar = radar + (symbol to RadarState(result = prev, error = e.message ?: friendly(e)))
+                false
+            },
+        )
     }
 
     private fun Settings.model() = radarModel

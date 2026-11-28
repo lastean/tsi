@@ -83,7 +83,7 @@ class LiveSmokeTest {
         val radarNews = runCatching { News.forStock("SAP.DE", "SAP SE") }.getOrDefault(emptyList())
         step("Radar mit ungültigem Schlüssel (erwartet: 401, kostenlos)") {
             try {
-                de.tsi.app.core.NewsRadar.analyze("sk-ant-ungueltig-ci-test", de.tsi.app.core.NewsRadar.MODEL_OPUS, "SAP SE", "SAP.DE", radarNews)
+                de.tsi.app.core.NewsRadar.analyze("sk-ant-ungueltig-ci-test", de.tsi.app.core.NewsRadar.MODEL_OPUS, "SAP SE", "SAP.DE", radarNews, "Testdaten")
                 "unerwartet erfolgreich"
             } catch (e: de.tsi.app.core.RadarException) {
                 p("     Meldung: ${e.message}"); if (e.message?.contains("401") != true) throw e; "ok"
@@ -95,6 +95,12 @@ class LiveSmokeTest {
             val r = de.tsi.app.core.NewsRadar.analyze(realKey, de.tsi.app.core.NewsRadar.MODEL_OPUS, "SAP SE", "SAP.DE", radarNews)
             p("     ${r.tone} / Risiko ${r.risk} / Sicherheit ${r.confidence} · ${r.events.size} Ereignisse · ${r.inputTokens}+${r.outputTokens} Tokens ≈ ${"%.4f".format(r.costUsd)} $ · ${r.model}")
             p("     ${r.summary}")
+            r.rec?.let { rec ->
+                p("     Neueinstieg: ${rec.newPosition} · Im Depot: ${rec.existingPosition}")
+                rec.reasons.forEach { p("     + [${it.basis}/${it.direction}] ${it.text}") }
+                rec.counterpoints.forEach { p("     - $it") }
+                p("     Beobachten: ${rec.watch}")
+            }
         }
         p("--- VIX und Zinsstruktur")
         val start = LocalDate.now().minusYears(5).toEpochDay()
@@ -133,6 +139,10 @@ class LiveSmokeTest {
         for (d: StockData in stocks) {
             step("Analyse ${d.symbol}") {
                 val a = Analysis.build(d, ctx, funds[d.symbol], s, profiles[d.symbol]) ?: error("zu wenig Daten")
+                if (d.symbol == "SAP.DE") {
+                    p("     ===== Datenpaket für die KI (SAP) =====")
+                    de.tsi.app.core.RadarContext.text(a, null).lines().forEach { p("     | $it") }
+                }
                 a.valuation?.let { v -> p("     Bewertung: ${v.sectorDe} Richtwert=${v.refPe} KGV=${"%.1f".format(v.pe)} normalisiert=${v.normalized} roh=${"%.4f".format(v.raw)} · MCap=${"%.3g".format(a.marketCap)} KBV=${"%.2f".format(a.priceToBook)} DivRendite=${"%.4f".format(a.dividendYield)}") }
                 p("     Score=${"%.1f".format(a.score)} ${a.rec?.label} | Faktoren ${a.result.used} | Stress=${a.result.stress} | " +
                     a.result.parts.joinToString { "${it.factor.key}=${"%.3f".format(it.raw)}" })
