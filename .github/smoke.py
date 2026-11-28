@@ -112,25 +112,38 @@ def shot(name):
         print("   Screenshot-Fehler:", e)
 
 
+CONVERT = r"""
+import sys
+from io import BytesIO
+from PIL import Image
+im = Image.open(BytesIO(sys.stdin.buffer.read())).convert("RGB")
+if im.width > 360:
+    im = im.resize((360, int(im.height * 360 / im.width)))
+buf = BytesIO(); im.save(buf, "JPEG", quality=55)
+sys.stdout.buffer.write(buf.getvalue())
+"""
+
+
 def dump_shots():
-    try:
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], capture_output=True, timeout=180)
-        from io import BytesIO
-        from PIL import Image
-    except Exception as e:  # noqa: BLE001
-        print("Pillow nicht verfügbar:", e); return
+    # Ubuntu 24 verbietet pip im System-Python ohne --break-system-packages; Umwandlung in eigenem Prozess (Benutzerpfad)
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--user", "--break-system-packages", "pillow"],
+                       capture_output=True, text=True, timeout=240)
+    if r.returncode != 0:
+        print("pip:", (r.stderr or "")[-300:])
     for name, data in SHOTS:
+        out, kind = data, "png"
         try:
-            im = Image.open(BytesIO(data)).convert("RGB")
-            if im.width > 360:
-                im = im.resize((360, int(im.height * 360 / im.width)))
-            buf = BytesIO(); im.save(buf, "JPEG", quality=55)
-            b64 = base64.b64encode(buf.getvalue()).decode()
-            print(f"=====SHOT {name} {im.width}x{im.height} {len(buf.getvalue())} Bytes")
-            for i in range(0, len(b64), 4000):
-                print(f"SHOT|{name}|{i // 4000:03d}|{b64[i:i + 4000]}")
+            c = subprocess.run([sys.executable, "-c", CONVERT], input=data, capture_output=True, timeout=60)
+            if c.returncode == 0 and c.stdout:
+                out, kind = c.stdout, "jpg"
+            else:
+                print("Umwandlung fehlgeschlagen:", c.stderr.decode(errors="replace")[-200:])
         except Exception as e:  # noqa: BLE001
-            print("Screenshot", name, "nicht lesbar:", e)
+            print("Umwandlung fehlgeschlagen:", e)
+        b64 = base64.b64encode(out).decode()
+        print(f"=====SHOT {name} {kind} {len(out)} Bytes")
+        for i in range(0, len(b64), 4000):
+            print(f"SHOT|{name}|{i // 4000:03d}|{b64[i:i + 4000]}")
 
 
 def crashes():
