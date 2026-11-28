@@ -114,7 +114,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth()) { Text("Alle Stellschrauben zurücksetzen") }
         }
         item {
-            Text("TSI Trends 1.3 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
+            Text("TSI Trends 1.4 · Score und Backtest dienen der Information und sind keine Anlageberatung.",
                 style = MaterialTheme.typography.labelSmall, color = C.muted)
         }
     }
@@ -182,10 +182,31 @@ private fun <T> ChipRow(title: String?, options: List<Pair<T, String>>, selected
 @Composable
 private fun ApiKeyField(vm: MainViewModel) {
     var text by remember { mutableStateOf("") }
+    var scanned by remember { mutableStateOf<String?>(null) }
+    var qrKey by remember { mutableStateOf<String?>(null) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val hint = vm.apiKeyHint
     Column(Modifier.padding(vertical = 4.dp)) {
         Text(if (hint == null) "Kein API-Schlüssel gespeichert" else "Schlüssel gespeichert (verschlüsselt, endet auf …$hint)",
             style = MaterialTheme.typography.bodyMedium, color = if (hint == null) C.muted else C.up)
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = {
+            msg = null
+            KeyTransfer.scan(ctx, { raw ->
+                val k = de.tsi.app.core.ApiKeyQr.extract(raw)
+                if (k == null) msg = "Im QR-Code wurde kein gültiger Anthropic-Schlüssel (sk-ant-…) gefunden." else scanned = k
+            }, { msg = it })
+        }, modifier = Modifier.fillMaxWidth()) { Text("QR-Code scannen") }
+        if (hint != null) {
+            OutlinedButton(onClick = {
+                msg = null
+                val act = ctx.findActivity()
+                if (act == null) msg = "Anzeige nicht möglich."
+                else KeyTransfer.authenticate(act, { qrKey = vm.revealApiKey() ?: run { msg = "Schlüssel nicht lesbar."; null } }, { msg = it })
+            }, modifier = Modifier.fillMaxWidth()) { Text("Als QR-Code für ein weiteres Gerät anzeigen") }
+        }
+        Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = text, onValueChange = { text = it.trim() }, singleLine = true,
             label = { Text("Anthropic-API-Schlüssel") },
@@ -194,12 +215,27 @@ private fun ApiKeyField(vm: MainViewModel) {
             modifier = Modifier.fillMaxWidth(),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.saveApiKey(text); text = "" }, enabled = text.length >= 10) { Text("Schlüssel speichern") }
-            if (hint != null) TextButton(onClick = { vm.clearApiKey() }) { Text("Löschen", color = C.down) }
+            TextButton(onClick = { vm.saveApiKey(text); text = ""; msg = "Schlüssel gespeichert." }, enabled = text.length >= 10) { Text("Schlüssel speichern") }
+            if (hint != null) TextButton(onClick = { vm.clearApiKey(); msg = "Schlüssel gelöscht." }) { Text("Löschen", color = C.down) }
         }
+        msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = C.warn) }
         Text("Einen Schlüssel erstellst du unter console.anthropic.com. Er wird im Android-Keystore verschlüsselt und nur an api.anthropic.com gesendet.",
             style = MaterialTheme.typography.labelSmall, color = C.muted)
+        Text("QR-Code am PC erzeugen nur offline, z. B. mit „qrencode -t ansiutf8 'sk-ant-…'“ (Linux/macOS) oder der Python-Bibliothek „qrcode“. " +
+            "Keine Online-QR-Generatoren verwenden: Sie bekämen deinen Schlüssel zu sehen.",
+            style = MaterialTheme.typography.labelSmall, color = C.muted)
     }
+    scanned?.let { k ->
+        AlertDialog(
+            onDismissRequest = { scanned = null },
+            title = { Text("Schlüssel übernehmen?") },
+            text = { Text("Gefunden: ${de.tsi.app.core.ApiKeyQr.mask(k)}" + if (hint != null) "\nDer bisherige Schlüssel (…$hint) wird ersetzt." else "") },
+            confirmButton = { TextButton(onClick = { vm.saveApiKey(k); scanned = null; msg = "Schlüssel aus dem QR-Code gespeichert." }) { Text("Übernehmen") } },
+            dismissButton = { TextButton(onClick = { scanned = null }) { Text("Abbrechen") } },
+            containerColor = C.cardHi,
+        )
+    }
+    qrKey?.let { KeyQrDialog(it) { qrKey = null } }
 }
 
 @Composable

@@ -371,6 +371,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         apiKeyHint = k.takeLast(4)
     }
 
+    /** Nur nach erfolgreicher Entsperr-Abfrage aufrufen (QR-Anzeige für ein weiteres Gerät). */
+    fun revealApiKey(): String? = secrets.load()
+
     fun clearApiKey() {
         secrets.clear()
         apiKeyHint = null

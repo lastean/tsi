@@ -237,6 +237,24 @@ class CoreTest {
         assertTrue(Factors.score(raw, Settings().withWeight(Factor.NEWS, 1.0), false).score < -90)
     }
 
+    @Test fun apiKeyQrRoundtrip() {
+        val key = "sk-ant-api03-" + "Ab1_-".repeat(18) + "XYZ9"
+        assertEquals(key, ApiKeyQr.extract(key))
+        assertEquals(key, ApiKeyQr.extract("  Schlüssel:\n$key  "))
+        assertEquals(key, ApiKeyQr.extract(key.chunked(30).joinToString("\n")))
+        assertEquals(null, ApiKeyQr.extract("https://example.com"))
+        assertEquals(null, ApiKeyQr.extract("sk-ant-kurz"))
+        assertEquals("sk-ant-…XYZ9", ApiKeyQr.mask(key))
+        // QR erzeugen und mit ZXing wieder lesen
+        val m = ApiKeyQr.matrix(key)
+        val scale = 4
+        val w = m[0].size * scale
+        val px = IntArray(w * w) { i -> if (m[(i / w) / scale][(i % w) / scale]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+        val src = com.google.zxing.RGBLuminanceSource(w, w, px)
+        val decoded = com.google.zxing.qrcode.QRCodeReader().decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(src)))
+        assertEquals(key, decoded.text)
+    }
+
     @Test fun treasuryCsv() {
         val csv = "Date,\"1 Mo\",\"2 Yr\",\"5 Yr\",\"10 Yr\"\n11/26/2025,4.1,3.50,3.7,4.10\n11/25/2025,4.1,3.60,3.7,4.00\n"
         val m = java.util.TreeMap<Long, Double>()

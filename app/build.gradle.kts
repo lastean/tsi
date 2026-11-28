@@ -12,8 +12,8 @@ android {
         applicationId = "de.tsi.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
 
     // Fester Schlüssel im Repo, damit neue APK-Versionen die alte ohne Deinstallation
@@ -76,6 +76,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Offizielles Anthropic-SDK für das KI-News-Radar
     implementation("com.anthropic:anthropic-java:3.14.0")
+    // API-Schlüssel per QR-Code: Erzeugen (offline), Scannen (Google Code Scanner, ohne Kamera-Berechtigung), Entsperren
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("androidx.biometric:biometric:1.1.0")
     testImplementation("junit:junit:4.13.2")
     // echte org.json-Implementierung für JVM-Tests (android.jar enthält nur Stubs)
     testImplementation("org.json:json:20240303")

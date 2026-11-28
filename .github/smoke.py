@@ -121,6 +121,18 @@ if alive():
         adb("shell", "input", "keyevent", "4"); time.sleep(1)
         show("Stellschrauben · Schlüssel", limit=0)
         print("   Schlüssel-Status:", [t for t, _ in dump() if "Schlüssel gespeichert" in t or "Kein API" in t])
+        # QR-Anzeige: Emulator hat keine Bildschirmsperre -> erwartet Hinweis statt QR-Code
+        n = scroll_find(r"Als QR-Code für ein weiteres Gerät anzeigen", swipes=3)
+        if tap(n, r"Als QR-Code für ein weiteres Gerät anzeigen"):
+            time.sleep(3)
+            print("   QR-ANZEIGE:", [t for t, _ in dump() if "Bildschirmsperre" in t or "Mit dem neuen Gerät" in t or "entsperren" in t] or "(nichts)")
+            adb("shell", "input", "keyevent", "4"); time.sleep(1)
+        n = scroll_find(r"^QR-Code scannen$", swipes=3)
+        if tap(n, r"^QR-Code scannen$"):
+            time.sleep(8)
+            texts = [t for t, _ in dump()]
+            print("   SCANNER:", texts[:12], "· App aktiv:", alive())
+            adb("shell", "input", "keyevent", "4"); time.sleep(2)
     n = dump()
     tap(n, r"^Übersicht$"); time.sleep(2)
     n = scroll_find(r"^SAP SE$")

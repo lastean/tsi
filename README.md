@@ -37,6 +37,11 @@ Im Reiter **News** einer Aktie bewertet Claude (Anthropic) auf Knopfdruck bis zu
 - Fließt **nicht** in den Score ein, außer das Gewicht „Nachrichtenlage“ wird über 0 gestellt (dann nur Bewertungen < 24 h). Begründung: Schlagzeilen haben bei Großwerten kaum Vorhersagekraft (Tetlock et al. 2008; Lopez-Lira & Tang 2023), und ohne Nachrichtenarchiv ist kein Backtest möglich.
 - CI: Live-Test und Emulator-Test prüfen den Abruf mit einem absichtlich ungültigen Schlüssel (HTTP 401, kostenlos). Mit dem Repository-Secret `ANTHROPIC_API_KEY` läuft zusätzlich eine echte Auswertung.
 
+### API-Schlüssel per QR-Code (ab 1.4)
+- **QR-Code scannen:** Scanner der Google Play-Dienste (die App braucht keine Kamera-Berechtigung). Erkannt wird ein Schlüssel der Form `sk-ant-…`; vor dem Speichern wird nachgefragt.
+- **Als QR-Code anzeigen:** für ein weiteres Gerät, nur nach Entsperren (Fingerabdruck/PIN), offline erzeugt (ZXing), Bildschirmfotos gesperrt, schließt nach 60 s.
+- QR-Code am PC nur offline erzeugen, z. B. `qrencode -t ansiutf8 'sk-ant-…'`; keine Online-Generatoren.
+
 ## Datenquellen
 | Daten | Primär | Ersatz | CI-Diagnose 27.11.2026 |
 |---|---|---|---|
